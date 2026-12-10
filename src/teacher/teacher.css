@@ -169,3 +169,25 @@
 }
 
 .ts-board-speech strong { display: block; color: var(--ink, #192e2b); margin-bottom: 2px; }
+
+/* Voice on the board: the Voice tool, a live caption bar under the board, and the agreement to record. */
+.ts-tool.ts-voice { color: var(--t-teal); }
+.ts-tool.ts-voice.is-live { background: #fbe9e6; color: #9d2a21; padding-inline: 9px; }
+.ts-tool.ts-voice.is-live:not(:disabled):hover { background: #f7dcd7; color: #7f2019; }
+.ts-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #d23b2f; flex-shrink: 0; animation: ts-pulse 1.4s ease-out infinite; }
+.ts-voice-time { font-family: ui-monospace, monospace; font-size: .72rem; font-variant-numeric: tabular-nums; }
+@keyframes ts-pulse { 0% { box-shadow: 0 0 0 0 #d23b2f80; } 70% { box-shadow: 0 0 0 7px #d23b2f00; } 100% { box-shadow: 0 0 0 0 #d23b2f00; } }
+@media (prefers-reduced-motion: reduce) { .ts-live-dot { animation: none; } }
+.ts-voice-strip { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 10px 15px; background: #193c42; color: #eff7f1; }
+.ts-voice-state { display: inline-flex; align-items: center; gap: 7px; font-size: .76rem; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.teacher-studio .ts-voice-words { font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
+.ts-voice-words.is-interim { color: #bcd8d1; font-style: italic; }
+.ts-voice-tip { grid-column: 1 / -1; font-size: .7rem; line-height: 1.45; color: #a9cbc3; }
+.ts-mic-panel .ts-mic-reason { margin-top: 8px; font-size: .72rem; line-height: 1.45; color: #cfe3dd; }
+.ts-capture .ts-consent-note { display: flex; align-items: center; gap: 6px; margin: 10px 0 12px; font-size: .71rem; line-height: 1.5; color: var(--t-muted); }
+.ts-consent-note svg { color: var(--t-teal); flex-shrink: 0; }
+.ts-consent-list { margin: 12px 0 0; padding-left: 1.1rem; list-style: disc; display: grid; gap: 6px; color: var(--t-muted); font-size: .8rem; line-height: 1.5; }
+.ts-form .ts-field-hint { margin-top: -7px; font-size: .74rem; }
+@media (max-width: 710px) {
+  .ts-voice-strip { grid-template-columns: minmax(0, 1fr); padding-inline: 12px; }
+}

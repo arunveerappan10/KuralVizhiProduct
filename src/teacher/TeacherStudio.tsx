@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ArrowRight, AudioLines, Camera, Check, CheckCheck, ChevronLeft, ChevronRight, Clock3,
   Eraser, FolderOpen, Hash, History, Layers3, Mic, Monitor, MousePointer2, Move,
@@ -8,20 +8,29 @@ import Board from "../components/Board";
 import { addSegment, addWrittenSegment, appendSnapshot, confirmBinding, createLesson, formatTime, gradeName, newId, placeWriting, readBoardSpeech,
   subjectName, type BoardObject, type Language, type Lesson, type SubjectId } from "../core";
 import { subjectOf } from "../auth/access";
-import { teacherGrades, type Teacher } from "../auth/accounts";
+import { teacherGrades, teacherSections, type Teacher } from "../auth/accounts";
 import BindingReview from "./BindingReview";
 import ClassroomCapture from "./ClassroomCapture";
 import { maxFrames } from "./classroomMedia";
 import ObjectEditor from "./ObjectEditor";
 import StudioDialog from "./StudioDialog";
-import { useExplanationCapture } from "./useExplanationCapture";
+import { clipLimitMs, useExplanationCapture } from "./useExplanationCapture";
 import { useNotebook } from "./useNotebook";
 import "./teacher.css";
 
-type Dialog = "new" | "details" | "library" | "delete" | "clear" | "discard" | "classroom" | null;
+type Dialog = "new" | "details" | "library" | "delete" | "clear" | "discard" | "classroom" | "consent" | null;
 type Editor = { type: BoardObject["type"]; initial?: BoardObject };
+/** Where a recording was started: the Voice button on the board, or the explanation panel. */
+type VoiceSource = "board" | "panel";
 
 interface Details { title: string; subjectId: SubjectId; grade: number; language: Language }
+
+/** The last words of a transcript, short enough for one line under the board. */
+function lastWords(text: string, length = 140): string {
+  if (text.length <= length) return text;
+  const tail = text.slice(-length);
+  return "…" + tail.slice(tail.indexOf(" ") + 1);
+}
 
 /** A lesson's title, class and subject. Teachers choose only their own subjects and classes. */
 function LessonDetails({ teacher, initial, isNew, close, submit }: {
@@ -33,13 +42,15 @@ function LessonDetails({ teacher, initial, isNew, close, submit }: {
     !isNew && current && teacher.subjects.includes(current) ? current : teacher.subjects.length === 1 ? teacher.subjects[0] : "");
   const [grade, setGrade] = useState<number | "">(isNew ? "" : initial.grade ?? "");
   const [language, setLanguage] = useState<Language>(isNew ? teacher.language : initial.language);
+  const classHint = useId();
   const ready = Boolean(title.trim() && subjectId && grade);
   return <StudioDialog close={close} title={isNew ? "Create a lesson" : "Lesson details"}>
     <form className="ts-form" onSubmit={e => { e.preventDefault(); if (ready) submit({ title: title.trim(), subjectId: subjectId as SubjectId, grade: grade as number, language }); }}>
       <label>Lesson title<input required autoFocus value={title} maxLength={120} placeholder="e.g. Solving linear equations" onChange={e => setTitle(e.target.value)}/></label>
-      <label>Class<select required value={grade} onChange={e => setGrade(Number(e.target.value))}>
+      <label>Class<select required value={grade} aria-describedby={classHint} onChange={e => setGrade(Number(e.target.value))}>
         <option value="" disabled>Choose a class</option>
         {teacherGrades(teacher).map(value => <option key={value} value={value}>{gradeName(value)}</option>)}</select></label>
+      <p className="ts-hint ts-field-hint" id={classHint}>Only the classes you teach are listed: {teacherSections(teacher)}.</p>
       <label>Subject<select required value={subjectId} onChange={e => setSubjectId(e.target.value as SubjectId)}>
         <option value="" disabled>Choose a subject</option>
         {teacher.subjects.map(id => <option key={id} value={id}>{subjectName(id)}</option>)}</select></label>
@@ -65,11 +76,19 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>();
   const [moving, setMoving] = useState(false);
+  // The teacher agrees to voice recording once for each lesson, when they first start recording.
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState("");
-  const [elapsed, setElapsed] = useState(0);
   const [speaking, setSpeaking] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // The recording in progress and where it was started.
+  const [voiceSource, setVoiceSource] = useState<VoiceSource | null>(null);
+  // Recording from the board carries on in a new clip at the clip limit, until the teacher presses Stop.
+  const continuing = useRef(false);
+  const consentFor = useRef<VoiceSource>("panel");
+  const sessionStart = useRef(0);
+  const [tick, setTick] = useState(0);
+  const lastPhase = useRef(capture.phase);
   const boardRef = useRef<HTMLDivElement>(null);
   const latest = lesson.snapshots[lesson.snapshots.length - 1];
   const snapshot = lesson.snapshots.find(s => s.id === historyId) ?? latest;
@@ -77,20 +96,53 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
   const historical = snapshot.id !== latest.id;
   const selected = snapshot.objects.find(object => object.id === selectedId);
   const captureBusy = capture.phase !== "idle";
+  const recording = capture.phase === "recording";
+  const boardVoice = voiceSource === "board" && captureBusy;
   const hasDraft = Boolean(capture.transcript.trim() || capture.audioUrl || captureBusy);
   const locked = notebook.loading || removing;
+  // Why recording cannot start right now, in words the teacher can act on.
+  const voiceBlocked = locked ? "Wait for the lesson to load." : historical ? "Return to the live board to record."
+    : capture.audioUrl ? "Add or discard the recorded explanation first." : "";
+  const clipMs = recording && capture.since !== null ? Math.max(0, tick - capture.since) : 0;
+  const sessionMs = Math.max(0, tick - sessionStart.current);
 
+  // The recording clock runs only while a recording is in progress.
   useEffect(() => {
-    setElapsed(now());
-    const id = setInterval(() => setElapsed(now()), 1000);
+    if (!voiceSource) return;
+    setTick(performance.now());
+    const id = setInterval(() => setTick(performance.now()), 250);
     return () => clearInterval(id);
-  }, [lesson.id, now]);
+  }, [voiceSource]);
   useEffect(() => () => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); }, []);
+
+  // When a recording from the board ends, save what was said. At the clip limit, carry on recording.
+  useEffect(() => {
+    const before = lastPhase.current;
+    lastPhase.current = capture.phase;
+    if (capture.phase !== "idle" || before === "idle" || !voiceSource) return;
+    if (voiceSource === "panel") { setVoiceSource(null); return; }
+    const endedBy = capture.endedBy();
+    if (endedBy === "error") { continuing.current = false; setVoiceSource(null); return; }
+    let carryOn = continuing.current && endedBy === "limit";
+    if (capture.transcript.trim()) {
+      saveExplanation(carryOn ? "Saved what you said to the lesson. Still recording." : "Saved what you said to the lesson. Its board reference is below.");
+    } else if (capture.audioUrl && !capture.canDictate) {
+      carryOn = false;
+      setNotice("This browser cannot turn speech into text. Type what you said under Explanation capture, then add it.");
+    } else {
+      capture.reset();
+      if (!carryOn) setNotice("Nothing was heard, so nothing was added.");
+    }
+    if (carryOn) { void capture.start(); return; }
+    continuing.current = false;
+    setVoiceSource(null);
+  }, [capture.phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function resetView() {
     setHistoryId(null); setSelectedId(undefined); setMoving(false); setConsent(false);
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeaking(false); setNotice(""); capture.reset(); writtenBySpeech.current = [];
+    continuing.current = false; setVoiceSource(null);
   }
 
   function viewState(id: string, objectId?: string) {
@@ -103,9 +155,34 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
     setNotice(label + ".");
   }
 
-  /** While the option is on, spoken maths is written on the board, and "undo" and "clear the board" work by voice. */
+  /** Recording asks for the teacher's agreement once for each lesson. */
+  function startVoice(source: VoiceSource) {
+    if (!consent) { consentFor.current = source; setDialog("consent"); return; }
+    beginVoice(source);
+  }
+
+  function beginVoice(source: VoiceSource) {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    setSpeaking(false);
+    writtenBySpeech.current = [];
+    sessionStart.current = performance.now();
+    continuing.current = source === "board";
+    setVoiceSource(source);
+    void capture.start();
+  }
+
+  function stopVoice() {
+    continuing.current = false;
+    if (capture.phase === "requesting") { capture.cancelRequest(); setVoiceSource(null); }
+    else capture.stop();
+  }
+
+  /**
+   * Spoken maths is written on the board, and "undo" and "clear the board" work by voice. This happens while
+   * recording from the board's Voice button, or from the panel when the teacher has turned the option on.
+   */
   function handleBoardSpeech(words: string): boolean {
-    if (!writeBySpeech || historical || locked) return false;
+    if (!(writeBySpeech || voiceSource === "board") || historical || locked) return false;
     const heard = readBoardSpeech(words);
     if (heard.command === "clear") {
       const board = notebook.current.current.snapshots;
@@ -162,7 +239,7 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
     setNotice(objectId ? "Recorded selection of " + latest.objects.find(o => o.id === objectId)?.label + "." : "Recorded board pointer.");
   }
 
-  function saveExplanation() {
+  function saveExplanation(message = "Explanation added. Its board reference is available below.") {
     const text = capture.transcript.trim();
     if (!text || captureBusy || historical) return;
     const segment = { id: newId(), ...capture.times(), text, language: lesson.language, ...(capture.audioUrl ? { audioUrl: capture.audioUrl } : {}) };
@@ -171,7 +248,7 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
     notebook.update(existing => written ? addWrittenSegment(existing, segment, written) : addSegment(existing, segment));
     writtenBySpeech.current = [];
     capture.reset();
-    setNotice("Explanation added. Its board reference is available below.");
+    setNotice(message);
   }
 
   function describeBoard() {
@@ -185,6 +262,9 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
   }
 
   const savedText = { new: "New draft", saving: "Saving…", saved: "Saved locally", error: "Save failed" }[notebook.saveState];
+  const panelState = capture.phase === "requesting" ? "Starting the microphone…" : capture.phase === "finishing" ? "Saving the recording…"
+    : recording ? (voiceSource === "board" ? "Recording from the board" : "Recording") : "Record one explanation";
+  const heard = capture.interim || lastWords(capture.transcript);
   return <div className="teacher-studio">
     <header className="ts-page-head">
       <div><div className="ts-kicker"><span/> TEACHING WORKSPACE</div>
@@ -220,16 +300,31 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
           {([{ type: "text", label: "Text", Icon: Type }, { type: "equation", label: "Equation", Icon: Sigma },
             { type: "number", label: "Number", Icon: Hash }, { type: "triangle", label: "Shape", Icon: Shapes }] as const)
             .map(({ type, label, Icon }) => <button key={type} className="ts-tool" disabled={locked || historical || captureBusy} aria-label={"Add " + label.toLowerCase()} onClick={() => setEditor({ type })}><Icon size={16}/><span>{label}</span></button>)}
+          {capture.canCapture && <><span className="ts-tool-rule"/>
+            <button className={"ts-tool ts-voice" + (boardVoice ? " is-live" : "")} aria-pressed={boardVoice}
+              disabled={boardVoice ? capture.phase === "finishing" : captureBusy || voiceSource !== null || Boolean(voiceBlocked)}
+              aria-label={boardVoice ? "Stop voice recording" : "Record voice on the board"}
+              title={boardVoice ? "Stop recording and save what you said" : voiceBlocked || "Speak to write on the board and record your explanation"}
+              onClick={() => boardVoice ? stopVoice() : startVoice("board")}>
+              {boardVoice ? <><span className="ts-live-dot" aria-hidden="true"/><span>{capture.phase === "finishing" ? "Saving…" : capture.phase === "requesting" ? "Starting…" : "Stop"}</span>
+                {recording && <span className="ts-voice-time">{formatTime(sessionMs)}</span>}</> : <><Mic size={16}/><span>Voice</span></>}
+            </button></>}
           <button className="ts-tool ts-clear" aria-label="Clear board" title="Clear board" disabled={locked || historical || captureBusy || !latest.objects.length} onClick={() => setDialog("clear")}><Eraser size={16}/></button>
         </div>
         <div className={"ts-board-area" + (moving ? " is-moving" : "")}>
           <Board snapshot={snapshot} highlightId={selectedId} onPoint={point}/>
           {!snapshot.objects.length && <div className="ts-empty-board"><span className="ts-board-empty-icon"><Shapes size={24}/></span>
             <strong>{historical ? "Empty board" : "Your board is ready"}</strong>
-            <span>{historical ? "No objects in this saved state." : "Add an object to start your explanation."}</span>
+            <span>{historical ? "No objects in this saved state." : capture.canCapture ? "Add an object, or press Voice and say “3x plus 7 equals 22”." : "Add an object to start your explanation."}</span>
             {!historical && <button className="ts-btn" disabled={locked || captureBusy} onClick={() => setEditor({ type: "equation" })}><Plus size={14}/>Add object</button>}
           </div>}
         </div>
+        {boardVoice && <div className="ts-voice-strip" role="group" aria-label="Voice recording">
+          <span className="ts-voice-state"><span className="ts-live-dot" aria-hidden="true"/>
+            {capture.phase === "requesting" ? "Starting the microphone…" : capture.phase === "finishing" ? "Saving what you said…" : "Recording " + formatTime(sessionMs)}</span>
+          <p className={"ts-voice-words" + (capture.interim ? " is-interim" : "")}>{heard || "Speak now. Maths you say is written on the board."}</p>
+          <span className="ts-voice-tip">Say “write …” to add text, “undo” to remove the last writing, or “clear the board”. Press Stop to save.</span>
+        </div>}
         <div className="ts-selection-bar">
           <span><MousePointer2 size={14}/>{moving ? "Choose the new position on the board." : selected ? selected.label : historical ? "Viewing saved board" : "Select an object to point at it."}</span>
           <div>{selected && !historical && <><button className="ts-icon" aria-label="Edit selected object" title="Edit selected object" disabled={captureBusy} onClick={() => setEditor({ type: selected.type, initial: selected })}><Pencil size={14}/></button>
@@ -252,31 +347,32 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
 
       <section className="ts-card ts-capture" aria-label="Capture explanations">
         <div className="ts-card-head"><div className="ts-heading-group"><span className="ts-card-icon"><AudioLines size={19}/></span><h2>Explanation capture</h2></div></div>
-        <div className="ts-capture-body"><div className={"ts-mic-panel" + (capture.phase === "recording" ? " ts-recording" : "")}>
-          <div className="ts-mic-panel-top"><span><Radio size={15}/>{capture.phase === "recording" ? "Recording" : "Voice capture"}</span><span className="ts-clock"><Clock3 size={12}/>{formatTime(elapsed)}</span></div>
+        <div className="ts-capture-body"><div className={"ts-mic-panel" + (recording ? " ts-recording" : "")}>
+          <div className="ts-mic-panel-top"><span><Radio size={15}/>{panelState}</span>
+            {recording && <span className="ts-clock" aria-label={"Recorded " + formatTime(clipMs) + " of " + formatTime(clipLimitMs)}><Clock3 size={12}/>{formatTime(clipMs)} / {formatTime(clipLimitMs)}</span>}</div>
           <div className="ts-soundline" aria-hidden="true">{Array.from({ length: 49 }, (_, i) =>
             <i key={i} style={{ height: (7 + Math.abs(Math.sin(i * 1.7) * Math.cos(i * .34)) * 26) + "px" }}/>)}</div>
-          {capture.phase === "recording" ? <button className="ts-record-btn" onClick={capture.stop}><Square size={14} fill="currentColor"/>Stop capture</button> :
-            capture.phase === "requesting" ? <button className="ts-record-btn" onClick={capture.cancelRequest}><Square size={14}/>Cancel microphone request</button> :
-            <button className="ts-record-btn" disabled={!consent || historical || !capture.canCapture || captureBusy || Boolean(capture.audioUrl) || locked}
-              onClick={() => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); writtenBySpeech.current = []; void capture.start(); }}>
+          {recording ? <button className="ts-record-btn" onClick={stopVoice}><Square size={14} fill="currentColor"/>Stop capture</button> :
+            capture.phase === "requesting" ? <button className="ts-record-btn" onClick={stopVoice}><Square size={14}/>Cancel microphone request</button> :
+            <button className="ts-record-btn" disabled={!capture.canCapture || captureBusy || voiceSource !== null || Boolean(voiceBlocked)} onClick={() => startVoice("panel")}>
               <Mic size={15}/>{capture.phase === "finishing" ? "Saving clip…" : "Start capture"}</button>}
+          {capture.canCapture && !captureBusy && voiceBlocked && <p className="ts-mic-reason">{voiceBlocked}</p>}
         </div>
-        {capture.canCapture ? <label className="ts-consent"><input type="checkbox" checked={consent} disabled={captureBusy} onChange={e => setConsent(e.target.checked)}/>
-          <span>I consent to microphone capture for this lesson. {capture.canRecord ? "Audio clips last up to 30 seconds." : "This browser captures a transcript only."} {capture.canDictate ? "Browser dictation may use an online service." : "Type a transcript to accompany the audio."}</span></label> :
+        {capture.canCapture ? <p className="ts-consent-note">{consent ? <><Check size={14}/>Voice recording is allowed for this lesson.</>
+          : "When you start recording, you will be asked to allow it for this lesson."}</p> :
           <p className="ts-hint">Voice capture is unavailable in this browser. Type your explanation below.</p>}
         {capture.canDictate && <label className="ts-consent ts-board-speech"><input type="checkbox" checked={writeBySpeech} disabled={locked}
           onChange={e => {
             setWriteBySpeech(e.target.checked);
             try { localStorage.setItem("kuralvizhi.writeBySpeech", e.target.checked ? "on" : "off"); } catch { /* The choice still applies now. */ }
           }}/>
-          <span><strong>Write maths on the board as I speak</strong>Say “3x plus 7 equals 22” or “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” while capturing. You can also say “write Pythagoras theorem”, “undo” or “clear the board”.</span></label>}
+          <span><strong>Write maths on the board as I speak</strong>Say “3x plus 7 equals 22” or “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” while capturing here. You can also say “write Pythagoras theorem”, “undo” or “clear the board”. The Voice button on the board always does this.</span></label>}
         {capture.notice && <p className="ts-inline-notice" role="status">{capture.notice}</p>}
         <label className="ts-transcript-label" htmlFor="ts-transcript">Explanation transcript<span>{lesson.language === "ta" ? "TA" : "EN"}</span></label>
         <textarea id="ts-transcript" maxLength={4000} disabled={locked || historical} value={capture.transcript} placeholder={lesson.language === "ta" ? "உங்கள் விளக்கத்தைப் பேசுங்கள் அல்லது உள்ளிடவும்…" : "Capture your voice, or type your explanation here…"} onChange={e => capture.editTranscript(e.target.value)}/>
         <p className="ts-hint">{historical ? "Return to the live board to capture an explanation." : "Point at the relevant object while speaking or typing."}</p>
         {capture.audioUrl && <audio controls src={capture.audioUrl} aria-label="Preview recorded explanation"/>}
-        <div className="ts-add-capture"><button className="ts-btn ts-primary" disabled={locked || historical || !capture.transcript.trim() || captureBusy} onClick={saveExplanation}><Plus size={16}/>Add explanation</button>
+        <div className="ts-add-capture"><button className="ts-btn ts-primary" disabled={locked || historical || !capture.transcript.trim() || captureBusy} onClick={() => saveExplanation()}><Plus size={16}/>Add explanation</button>
           {hasDraft && !captureBusy && <button className="ts-icon" aria-label="Discard unsaved explanation" title="Discard unsaved explanation" onClick={() => setDialog("discard")}><Trash2 size={15}/></button>}</div>
         </div>
       </section>
@@ -291,6 +387,16 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
     }} onConfirm={(id, target) => { notebook.update(existing => confirmBinding(existing, id, target)); setNotice("Board reference confirmed."); }}/>
     <footer className="ts-studio-foot"><span role="status">{notice}</span>
       <button className="ts-text-btn ts-delete" disabled={locked || hasDraft || notebook.saveState === "saving" || notebook.saveState === "new"} onClick={() => setDialog("delete")}><Trash2 size={13}/>Delete lesson</button></footer>
+    {dialog === "consent" && <StudioDialog title="Record your voice for this lesson?" close={() => setDialog(null)}>
+      <p>KuralVizhi records what you say and saves it with “{lesson.title}”.</p>
+      <ul className="ts-consent-list">
+        {capture.canRecord && <li>Audio is saved in parts of up to {clipLimitMs / 1000} seconds. Students can play them after you publish the lesson.</li>}
+        {capture.canDictate && <li>Your browser turns your speech into text, and may use an online service to do it.</li>}
+        <li>Recording stops whenever you press Stop.</li>
+      </ul>
+      <div className="ts-dialog-actions"><button className="ts-btn" onClick={() => setDialog(null)}>Cancel</button>
+        <button className="ts-btn ts-primary" onClick={() => { setConsent(true); setDialog(null); beginVoice(consentFor.current); }}><Mic size={15}/>Allow and start</button></div>
+    </StudioDialog>}
     {dialog === "classroom" && <ClassroomCapture frames={lesson.mediaFrames ?? []} now={now} close={() => setDialog(null)}
       onSave={async frame => {
         const existing = notebook.current.current;

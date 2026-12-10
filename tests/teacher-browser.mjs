@@ -73,8 +73,8 @@ try {
   assert.equal(await records.getByRole('button', { name: '7', exact: true }).count(), 1)
   console.log('PASS · created lesson, authored board objects, and bound a pointed reference')
 
-  await page.getByRole('checkbox', { name: /I consent to microphone/ }).check()
   await button('Start capture').click()
+  await dialog.getByRole('button', { name: 'Allow and start', exact: true }).click()
   await button('Stop capture').waitFor()
   await boardObject('3x + 7 = 22').click()
   await pause(900)
@@ -92,6 +92,17 @@ try {
     return playing
   }), 'Saved microphone recording plays')
   console.log('PASS · recorded a synthetic microphone clip and saved it with a typed transcript')
+
+  // This browser has no speech recognition, so a recording from the board waits for a typed transcript.
+  await button('Record voice on the board').click()
+  await page.locator('.ts-voice-strip').getByText(/^Recording/).waitFor()
+  await pause(700)
+  await button('Stop voice recording').click()
+  await page.locator('.ts-studio-foot').getByText(/cannot turn speech into text/).waitFor()
+  await page.getByLabel('Preview recorded explanation').waitFor()
+  await button('Discard unsaved explanation').click()
+  await dialog.getByRole('button', { name: 'Discard' }).click()
+  console.log('PASS · without speech recognition, a recording from the board waits for a typed transcript')
 
   await quote.fill('Consider this item.')
   await boardObject('7').click()

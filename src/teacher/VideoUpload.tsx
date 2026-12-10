@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'rea
 import { AlertTriangle, CheckCircle2, Circle, Eye, LoaderCircle, RotateCcw, Sparkles, Trash2, UploadCloud, Users, Video } from 'lucide-react'
 import { clock, gradeName, subjectName, type Language, type LessonActivity, type SubjectId, type VideoLesson, type VideoStage } from '../core'
 import { subjectOf } from '../auth/access'
-import { accountById, studentGrade, studentList, teacherGrades, type Teacher } from '../auth/accounts'
+import { accountById, studentGrade, studentList, teacherGrades, teacherSections, type Teacher } from '../auth/accounts'
 import { schoolReport } from '../schoolApi'
 import { deleteVideo, frameUrl, listVideos, retryVideo, tutorStatus, updateVideo, uploadVideo, type TutorStatus } from '../videoApi'
 import '../student/video.css'
@@ -174,7 +174,7 @@ export default function VideoUpload({ account, onOpenStudent }: { account: Teach
         <div className="vu-fields">
           <label>Title (optional)<input value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} placeholder="KuralVizhi can suggest one" /></label>
           <label>Class
-            <select value={grade} required onChange={(event) => setGrade(Number(event.target.value))}>
+            <select value={grade} required aria-describedby="vu-class-hint" onChange={(event) => setGrade(Number(event.target.value))}>
               <option value="" disabled>Choose a class</option>
               {teacherGrades(account).map((value) => <option key={value} value={value}>{gradeName(value)}</option>)}
             </select>
@@ -187,6 +187,7 @@ export default function VideoUpload({ account, onOpenStudent }: { account: Teach
           </label>
           <label>Language you teach in<select value={language} onChange={(event) => setLanguage(event.target.value as Language)}><option value="en">English</option><option value="ta">தமிழ் · Tamil</option></select></label>
         </div>
+        <p className="vu-hint" id="vu-class-hint">Only the classes you teach are listed: {teacherSections(account)}. Students of the class you choose see the video after you publish it.</p>
         {ai !== null && (
           <p className={'vu-ai' + (ai ? ' vu-ai-on' : '')}>
             {ai ? <Sparkles size={16} /> : <AlertTriangle size={16} />}

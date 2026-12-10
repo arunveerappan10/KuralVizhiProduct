@@ -141,6 +141,11 @@ function listed(items: string[], tamil: boolean): string {
   return items.slice(0, -1).join(', ') + (tamil ? ', ' : ' and ') + items[items.length - 1]
 }
 
+/** The sections a teacher is assigned to, such as "5 A, 9 A and 10 B". */
+export function teacherSections(teacher: Teacher, tamil = false): string {
+  return listed(teacher.classIds.map((id) => id.replace('-', ' ')), tamil)
+}
+
 /** A short line under a person's name, such as "Mathematics · Classes 5 A, 9 A and 10 B". */
 export function describeAccount(account: Account, tamil = false): string {
   if (account.role === 'admin') return roleName('admin', tamil)
@@ -149,8 +154,7 @@ export function describeAccount(account: Account, tamil = false): string {
     return item ? classLabel(item, tamil) : ''
   }
   const subjects = account.subjects.map((id) => subjectName(id, tamil)).join(', ')
-  const sections = account.classIds.map((id) => id.replace('-', ' '))
-  return tamil ? `${subjects} · ${listed(sections, true)} வகுப்புகள்` : `${subjects} · Classes ${listed(sections, false)}`
+  return tamil ? `${subjects} · ${teacherSections(account, true)} வகுப்புகள்` : `${subjects} · Classes ${teacherSections(account)}`
 }
 
 export function initials(account: Account): string {

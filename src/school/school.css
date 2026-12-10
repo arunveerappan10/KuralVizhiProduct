@@ -109,6 +109,22 @@
 .sd-questions li { display: grid; gap: 2px; padding: 10px 12px; border-left: 3px solid var(--sd-teal); background: color-mix(in srgb, var(--sd-teal) 5%, var(--sd-paper)); border-radius: 0 10px 10px 0; }
 .sd-questions small { color: var(--sd-muted); font-size: .78rem; }
 
+/* Who teaches each class: a grid of classes and subjects, class tags, and a teacher's lessons. */
+.sd-assign { display: grid; gap: 10px; margin-bottom: 18px; }
+.sd-assign-head h3 { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: -.02em; }
+.sd-assign-head p { margin: 3px 0 0; color: var(--sd-muted); font-size: .86rem; line-height: 1.5; }
+.sd-grid tbody th strong, .sd-grid tbody th small { display: block; white-space: nowrap; }
+.sd-grid tbody th small { margin-top: 2px; color: var(--sd-muted); font-size: .76rem; font-weight: 400; }
+.sd-grid td { white-space: nowrap; }
+.sd-grid td .sd-link { display: block; }
+.sd-teachers .sd-person :is(strong, small) { white-space: nowrap; }
+.sd-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.sd-tag { display: inline-flex; align-items: center; padding: 2px 9px; border: 1px solid var(--sd-line); border-radius: 999px; font-size: .78rem; font-weight: 650; white-space: nowrap; }
+.sd-tag-lead { border-color: color-mix(in srgb, var(--sd-teal) 40%, var(--sd-line)); background: color-mix(in srgb, var(--sd-teal) 9%, var(--sd-paper)); color: var(--sd-teal); }
+.sd-lesson-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sd-lesson-list li { display: grid; gap: 2px; padding: 9px 12px; border: 1px solid var(--sd-line); border-radius: 10px; }
+.sd-lesson-list small { color: var(--sd-muted); font-size: .78rem; }
+
 @media (max-width: 1100px) { .sd-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
   .sd-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

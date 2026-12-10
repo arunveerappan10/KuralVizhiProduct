@@ -201,17 +201,19 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
         <section className="home-section home-dialogue" aria-labelledby="home-dialogue-title">
           <div className="home-section-head">
             <h2 id="home-dialogue-title">{t('A question, asked aloud', 'குரலில் கேட்ட ஒரு கேள்வி')}</h2>
-            <p>{t('From the sample Linear Equations lesson.', 'மாதிரி நேரியல் சமன்பாடுகள் பாடத்திலிருந்து.')}</p>
+            <p>{t('From the sample Linear Equations lesson. Students can ask in English or Tamil.',
+              'மாதிரி நேரியல் சமன்பாடுகள் பாடத்திலிருந்து. மாணவர்கள் ஆங்கிலத்திலோ தமிழிலோ கேட்கலாம்.')}</p>
           </div>
           <ol className="home-chat">
             <li className="home-chat-student">
               <span className="home-chat-who"><Mic size={14} />{t('Student', 'மாணவர்')}</span>
-              <p lang="ta">ஆசிரியர் ஏன் ஏழைக் கழித்தார்?</p>
-              <small>{t('“Why did the teacher subtract seven?”', '“Why did the teacher subtract seven?”')}</small>
+              <p>{t('Why did the teacher subtract seven?', 'ஆசிரியர் ஏன் ஏழைக் கழித்தார்?')}</p>
             </li>
             <li className="home-chat-tutor">
               <span className="home-chat-who"><Volume2 size={14} />KuralVizhi</span>
-              <p lang="ta">சமன்பாட்டின் இரு பக்கங்களும் சமமாக இருக்க, இரு பக்கங்களிலிருந்தும் ஏழைக் கழிக்கிறோம். இதனால் 3x = 22 − 7 கிடைக்கிறது.</p>
+              {/* Non-breaking spaces keep the equation on one line. */}
+              <p>{t('To keep both sides of the equation equal, we subtract seven from both sides. That gives 3x = 22 − 7.',
+                'சமன்பாட்டின் இரு பக்கங்களும் சமமாக இருக்க, இரு பக்கங்களிலிருந்தும் ஏழைக் கழிக்கிறோம். இதனால் 3x = 22 − 7 கிடைக்கிறது.')}</p>
               <small><PlayCircle size={14} />{t('Shows the board and replays the teacher at 0:14', 'பலகையைக் காட்டி, 0:14 இல் ஆசிரியர் சொன்னதை மீண்டும் இயக்குகிறது')}</small>
             </li>
           </ol>

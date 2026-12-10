@@ -32,6 +32,16 @@ test('ordinary speech around maths is not written', () => {
   assert.deepEqual(spokenMaths('x is 5 and y is 6'), ['x = 5', 'y = 6'])
 })
 
+test('a number that is only part of a quantity is not written as an equation', () => {
+  for (const spoken of ['half of eight is four', 'one third of nine is three', 'twenty percent of fifty is ten',
+    'the square of five is twenty five', 'twice five is ten', 'a quarter of the 12 apples is 3']) {
+    assert.deepEqual(write(spoken), [], spoken)
+  }
+  assert.deepEqual(write('x equals 4, which is half of 8'), ['x = 4'], 'Maths before the quantity is still written')
+  assert.deepEqual(write('the value of x is 5'), ['x = 5'], '“Of” without a number before it is ordinary speech')
+  assert.deepEqual(write('in the fifth line x is 5'), ['x = 5'], 'The skip ends at the next ordinary word')
+})
+
 test('board instructions by voice', () => {
   assert.deepEqual(readBoardSpeech('write Pythagoras theorem'), { writings: [{ type: 'text', label: 'Pythagoras theorem' }], instruction: true })
   assert.deepEqual(readBoardSpeech('Write 3x plus 7 equals 22.'), { writings: [{ type: 'equation', label: '3x + 7 = 22' }], instruction: true })

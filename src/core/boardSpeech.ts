@@ -51,7 +51,13 @@ type Token =
   | { kind: 'binary'; text: string; weak?: boolean }
   | { kind: 'postfix'; text: string }
   | { kind: 'prefix'; text: string }
-  | { kind: 'break' }
+  | { kind: 'break'; word: string }
+
+// After these words a number is only part of a quantity: "half of eight is four" is not 8 = 4.
+const quantityWords = new Set(['half', 'halves', 'quarter', 'quarters', 'third', 'thirds', 'fourth', 'fourths', 'fifth', 'fifths',
+  'sixth', 'sixths', 'seventh', 'sevenths', 'eighth', 'eighths', 'ninth', 'ninths', 'tenth', 'tenths', 'twice', 'double', 'triple', 'thrice'])
+// Small words that continue such a quantity: "half of the", "a third of".
+const connectors = new Set(['of', 'a', 'an', 'the'])
 
 function tokens(spoken: string): Token[] {
   let text = ' ' + spoken.normalize('NFC').toLocaleLowerCase()
@@ -87,7 +93,7 @@ function tokens(spoken: string): Token[] {
     else if ('+-−*×/÷^='.includes(word)) result.push({ kind: 'binary', text: word === '-' ? '−' : word === '*' ? '×' : word })
     else if ('²³%)'.includes(word)) result.push({ kind: 'postfix', text: word })
     else if ('√('.includes(word)) result.push({ kind: 'prefix', text: word })
-    else result.push({ kind: 'break' })
+    else result.push({ kind: 'break', word })
   }
   return result
 }
@@ -129,7 +135,14 @@ export function spokenMaths(spoken: string): string[] {
   }
   for (const token of tokens(spoken)) {
     if (skipping) {
-      if (token.kind === 'break') skipping = false
+      // A skipped stretch ends at the next word that is not maths, unless it continues a quantity: "half of the 8".
+      if (token.kind === 'break' && !connectors.has(token.word) && !quantityWords.has(token.word)) skipping = false
+      continue
+    }
+    // "half of eight", "twenty percent of fifty": the number that follows is only part of a quantity, so it is skipped.
+    if (token.kind === 'break' && (quantityWords.has(token.word) || (token.word === 'of' && run.some((item) => item.kind === 'operand')))) {
+      finish()
+      skipping = true
       continue
     }
     if (expectOperand) {

@@ -85,6 +85,7 @@
 .vu-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: .8rem; }
 .vu-fields label { display: grid; gap: 5px; font-size: .8rem; font-weight: 650; color: var(--sw-muted); }
 .vu-fields input, .vu-fields select { border: 1px solid var(--sw-line); border-radius: 9px; padding: .6rem .7rem; font: inherit; font-size: .92rem; color: var(--sw-ink); background: var(--sw-paper); font-weight: 500; }
+.vu-form .vu-hint { margin: -.4rem 0 0; font-size: .8rem; line-height: 1.5; color: var(--sw-muted); }
 .vu-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
 .vu-primary, .vu-button { display: inline-flex; align-items: center; gap: 7px; border-radius: 9px; padding: .6rem 1rem; font-size: .88rem; font-weight: 650; border: 1px solid var(--sw-line); background: var(--sw-paper); color: var(--sw-ink); text-decoration: none; }
 .vu-primary { background: var(--sw-teal); border-color: var(--sw-teal); color: var(--sw-paper); }

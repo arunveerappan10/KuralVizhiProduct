@@ -18,6 +18,13 @@ type SpeechWindow = Window & {
 };
 
 const maxClipBytes = 1024 * 1024;
+/** The longest single clip. Recording from the board saves each clip and carries on in a new one. */
+export const clipLimitMs = 30_000;
+// Browsers stop recognising after a long pause. While the microphone still records, listening resumes up to this many times.
+const maxRestarts = 20;
+
+/** Why the last recording ended: the teacher stopped it, it reached the clip limit, or the microphone failed. */
+export type CaptureEnd = "stop" | "limit" | "error";
 
 function asDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -35,8 +42,12 @@ function asDataUrl(blob: Blob): Promise<string> {
 export function useExplanationCapture(now: () => number, language: "en" | "ta", onWords?: (words: string) => boolean) {
   const [phase, setPhase] = useState<"idle" | "requesting" | "recording" | "finishing">("idle");
   const [transcript, setTranscript] = useState("");
+  // Words the browser has heard but not yet finished recognising.
+  const [interim, setInterim] = useState("");
   const [audioUrl, setAudioUrl] = useState<string>();
   const [notice, setNotice] = useState("");
+  // When the current recording began, by performance.now(), for its clock.
+  const [since, setSince] = useState<number | null>(null);
   const startTime = useRef<number | null>(null);
   const endTime = useRef<number | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -46,6 +57,9 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const generation = useRef(0);
   const live = useRef(false);
+  const stopping = useRef(false);
+  const ending = useRef<CaptureEnd>("stop");
+  const restarts = useRef(0);
   const clock = useRef(now);
   clock.current = now;
   const wordsHandler = useRef(onWords);
@@ -84,8 +98,11 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
     dispose();
     startTime.current = null;
     endTime.current = null;
+    stopping.current = false;
     setPhase("idle");
     setTranscript("");
+    setInterim("");
+    setSince(null);
     setAudioUrl(undefined);
     setNotice("");
   }
@@ -98,6 +115,7 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
   function cancelRequest() {
     generation.current++;
     dispose();
+    ending.current = "stop";
     setPhase("idle");
     setNotice("Microphone request cancelled.");
   }
@@ -123,10 +141,14 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
     }
   }
 
-  function stop() {
+  function stop(reason: "stop" | "limit" = "stop") {
+    if (stopping.current) return;
+    stopping.current = true;
+    ending.current = reason;
     clearTimeout(timer.current);
     endTime.current = clock.current();
     setPhase("finishing");
+    setInterim("");
     if (recorder.current && recorder.current.state !== "inactive") {
       recorder.current.stop();
     } else {
@@ -139,35 +161,50 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
     recognizer.current = recognition;
     recognition.lang = language === "ta" ? "ta-IN" : "en-IN";
     recognition.continuous = true;
-    recognition.interimResults = false;
+    recognition.interimResults = true;
     recognition.onresult = event => {
       if (!isCurrent() || recognizer.current !== recognition) return;
       const words: string[] = [];
+      let unfinished = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (!event.results[i].isFinal) continue;
         const phrase = event.results[i][0].transcript.trim();
+        if (!event.results[i].isFinal) {
+          unfinished = [unfinished, phrase].filter(Boolean).join(" ");
+          continue;
+        }
         if (phrase && !wordsHandler.current?.(phrase)) words.push(phrase);
       }
+      setInterim(unfinished);
       if (words.length) setTranscript(old => [old, ...words].filter(Boolean).join(" ").slice(0, 4000));
     };
     dictationDone.current = new Promise<void>(resolve => {
-      const ended = () => {
+      const ended = (canResume: boolean) => {
         resolve();
         if (recognizer.current !== recognition) return;
         recognizer.current = null;
         dictationDone.current = null;
-        if (isCurrent() && !canRecord) {
+        if (!isCurrent()) return;
+        setInterim("");
+        // A pause ended recognition while the microphone still records: listen again.
+        if (canResume && RecognitionApi && !stopping.current && recorder.current?.state === "recording" && restarts.current < maxRestarts) {
+          restarts.current++;
+          try { listenForTranscript(new RecognitionApi(), isCurrent); } catch { /* The audio clip still records. */ }
+          return;
+        }
+        if (!canRecord) {
           clearTimeout(timer.current);
           endTime.current ??= clock.current();
           setPhase("idle");
         }
       };
-      recognition.onend = ended;
-      recognition.onerror = () => {
-        if (isCurrent() && recognizer.current === recognition) {
+      recognition.onend = () => ended(true);
+      recognition.onerror = event => {
+        // Silence is not a failure. The end event follows, and listening resumes.
+        if (event.error === "no-speech") return;
+        if (isCurrent() && recognizer.current === recognition && event.error !== "aborted") {
           setNotice("Live transcription is unavailable. Type the explanation before saving.");
         }
-        ended();
+        ended(false);
       };
     });
     recognition.start();
@@ -175,8 +212,12 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
 
   async function start() {
     const attempt = ++generation.current;
+    stopping.current = false;
+    ending.current = "stop";
+    restarts.current = 0;
     setPhase("requesting");
     setNotice("");
+    setInterim("");
     const isCurrent = () => attempt === generation.current && live.current;
     try {
       if (canRecord) {
@@ -194,6 +235,7 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
           input.getTracks().forEach(track => track.stop());
           if (!isCurrent()) return;
           clearTimeout(timer.current);
+          stopping.current = true;
           if (endTime.current === null) endTime.current = clock.current();
           setPhase("finishing");
           const finalWords = finishDictation();
@@ -217,8 +259,9 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
       }
       startTime.current = clock.current();
       endTime.current = null;
+      setSince(performance.now());
       setPhase("recording");
-      timer.current = setTimeout(stop, 30000);
+      timer.current = setTimeout(() => stop("limit"), clipLimitMs);
       if (RecognitionApi) {
         try {
           listenForTranscript(new RecognitionApi(), isCurrent);
@@ -233,6 +276,7 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
       }
     } catch (error) {
       if (!isCurrent()) return;
+      ending.current = "error";
       dispose();
       setPhase("idle");
       setNotice(error instanceof DOMException && error.name === "NotAllowedError"
@@ -242,8 +286,11 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta", 
   }
 
   return {
-    transcript, audioUrl, notice, phase, canRecord, canDictate: Boolean(RecognitionApi), canCapture: canRecord || Boolean(RecognitionApi),
-    editTranscript, start, stop, reset, cancelRequest,
+    transcript, interim, audioUrl, notice, phase, since, canRecord, canDictate: Boolean(RecognitionApi),
+    canCapture: canRecord || Boolean(RecognitionApi),
+    editTranscript, start, stop: () => stop("stop"), reset, cancelRequest,
+    /** Why the last recording ended. */
+    endedBy: () => ending.current,
     times: () => {
       const end = endTime.current ?? clock.current();
       return { start: startTime.current ?? end, end };

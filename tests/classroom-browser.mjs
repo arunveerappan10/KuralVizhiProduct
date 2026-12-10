@@ -161,6 +161,8 @@ try {
   assert.equal(await playback.getAttribute('src'), originalClip, 'An invalid upload must preserve the recording')
   assert.equal(await dialog.getByRole('link', { name: 'Download recording' }).getAttribute('href'), originalClip)
   await upload.setInputFiles({ name, mimeType, buffer: videoBuffer })
+  // The app checks that the file decodes before it replaces the recording, so play only the new video.
+  await page.waitForFunction(previous => document.querySelector('dialog video')?.getAttribute('src') !== previous, originalClip)
   const position = await checkPlayback(playback)
   const fromVideo = await getFrameFromSave(() => dialogButton('Save board image').click(), 'video')
   assert.ok(fromVideo.at >= photograph.at)
