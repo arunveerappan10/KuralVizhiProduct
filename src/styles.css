@@ -157,6 +157,26 @@ svg.lucide {
   background: var(--side-active);
   font-weight: 700;
 }
+.nav-badge {
+  margin-left: auto;
+  min-width: 21px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #b4441f;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 750;
+  line-height: 1.45;
+  text-align: center;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .side-bottom {
   margin-top: auto;
   padding: 20px 0 17px;

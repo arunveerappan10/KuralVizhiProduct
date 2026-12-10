@@ -97,6 +97,8 @@ export interface TutorReply {
   source: 'teacher' | 'teacher_and_tutor' | 'tutor'
   /** The moment in the video that this answer refers to. */
   momentMs: number | null
+  /** True when nothing in the class answers the question, so it goes to the student's teacher. */
+  unanswered?: boolean
 }
 
 export const isVideoLessonId = (id: string) => /^v-[a-z0-9]{6,32}$/.test(id)

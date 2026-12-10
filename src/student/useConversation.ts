@@ -24,15 +24,23 @@ export function useConversation({ voice, onUtterance, onText, paused = false, si
   silenceNotice: SpeechPart[]
 }) {
   const [talking, setTalking] = useState(false)
+  // The same, updated at once. An effect queued before a failure still sees the old state, and must not reopen
+  // the microphone after a failure or a stop.
+  const active = useRef(false)
   const silentTurns = useRef(0)
   const queued = useRef<SpeechPart[] | null>(null)
   const lastSaid = useRef<SpeechPart[] | null>(null)
   const latest = useRef({ onUtterance, onText, silenceNotice })
   latest.current = { onUtterance, onText, silenceNotice }
 
+  function setActive(value: boolean) {
+    active.current = value
+    setTalking(value)
+  }
+
   // Runs after every render. Refs inside voice.isBusy keep it from opening a second microphone.
   useEffect(() => {
-    if (!talking || paused) return
+    if (!active.current || paused) return
     if (queued.current) {
       const parts = queued.current
       queued.current = null
@@ -49,10 +57,10 @@ export function useConversation({ voice, onUtterance, onText, paused = false, si
       onSilence: () => {
         if (++silentTurns.current < silenceLimit) return
         silentTurns.current = 0
-        setTalking(false)
+        setActive(false)
         voice.speak(latest.current.silenceNotice)
       },
-      onFailure: () => setTalking(false),
+      onFailure: () => setActive(false),
     })
   })
 
@@ -73,12 +81,12 @@ export function useConversation({ voice, onUtterance, onText, paused = false, si
     },
     start(greeting?: SpeechPart[]) {
       silentTurns.current = 0
-      setTalking(true)
+      setActive(true)
       if (greeting?.length) say(greeting)
     },
     stop(farewell?: SpeechPart[]) {
       queued.current = null
-      setTalking(false)
+      setActive(false)
       if (farewell?.length) voice.speak(farewell)
       else voice.stopVoice()
     },

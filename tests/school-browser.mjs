@@ -143,13 +143,99 @@ try {
     await page.getByRole('heading', { name: 'Adding Fractions', exact: true }).waitFor()
     console.log('PASS · the principal sees classes, teachers, students, and who watched a lesson, including what was asked')
 
+    // The principal adds a student, who signs in with their number, and then removes them again.
+    const people = async () => (await context.request.get(new URL('/api/school/people', base).href)).json()
+    const unique = String(Date.now()).slice(-8)
+    const studentName = 'Test Student ' + unique
+    const studentPhone = '97' + unique
+    const teacherName = 'Test Teacher ' + unique
+    const teacherPhone = '87' + unique
+    try {
+      await page.goto(url('school'))
+      await page.getByRole('tab', { name: /^Students/ }).click()
+      await page.getByRole('button', { name: 'Add student', exact: true }).click()
+      const form = page.getByRole('dialog', { name: 'Add a student' })
+      await form.getByRole('button', { name: 'Add student', exact: true }).click()
+      await form.getByRole('alert').filter({ hasText: 'Enter the full name.' }).waitFor()
+      await form.getByLabel('Full name').fill(studentName)
+      await form.getByLabel('Mobile number').fill('90000 00202')
+      await form.getByLabel('Class').selectOption('10-B')
+      await form.getByRole('button', { name: 'Add student', exact: true }).click()
+      await form.getByRole('alert').filter({ hasText: 'This mobile number already belongs to Karthik M.' }).waitFor()
+      await form.getByLabel('Mobile number').fill(studentPhone)
+      await form.getByRole('button', { name: 'Add student', exact: true }).click()
+      await page.getByRole('status').filter({ hasText: `Added ${studentName} to Class 10 B. They can sign in with +91 ${studentPhone.slice(0, 5)} ${studentPhone.slice(5)} and the code 123456.` }).waitFor()
+      await page.locator('.sd-tile').filter({ hasText: 'Students' }).getByText('18', { exact: true }).waitFor()
+      await page.getByRole('button', { name: `${studentName}, details` }).waitFor()
+
+      const newcomer = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+      const studentPage = await newcomer.newPage()
+      studentPage.setDefaultTimeout(10000)
+      studentPage.on('pageerror', error => errors.push(error.message))
+      await studentPage.goto(url('login/student'))
+      await studentPage.getByLabel('Mobile number').fill(studentPhone)
+      await studentPage.getByRole('button', { name: 'Send code', exact: true }).click()
+      await studentPage.getByLabel('One-time code').fill('123456')
+      await studentPage.getByRole('button', { name: 'Verify and sign in', exact: true }).click()
+      await studentPage.getByText(`Hello, Test · Class 10 B`).waitFor()
+
+      await page.getByRole('button', { name: `Remove ${studentName}`, exact: true }).click()
+      const confirm = page.getByRole('dialog', { name: `Remove ${studentName}?` })
+      await confirm.getByText('Their study history and their questions to teachers are deleted.', { exact: false }).waitFor()
+      await confirm.getByRole('button', { name: 'Remove student', exact: true }).click()
+      await page.getByRole('status').filter({ hasText: `Removed ${studentName} from the school.` }).waitFor()
+      await page.getByRole('button', { name: `${studentName}, details` }).waitFor({ state: 'detached' })
+      await page.locator('.sd-tile').filter({ hasText: 'Students' }).getByText('17', { exact: true }).waitFor()
+      // The removed student is signed out the next time their page talks to the server.
+      await studentPage.reload()
+      await studentPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
+      await newcomer.close()
+      console.log('PASS · the principal adds a student who signs in with their number, then removes them and they are signed out')
+
+      await page.getByRole('tab', { name: /^Teachers/ }).click()
+      await page.getByRole('button', { name: 'Add teacher', exact: true }).click()
+      const teacherForm = page.getByRole('dialog', { name: 'Add a teacher' })
+      await teacherForm.getByLabel('Full name').fill(teacherName)
+      await teacherForm.getByLabel('Mobile number').fill(teacherPhone)
+      await teacherForm.getByRole('checkbox', { name: 'Social Science' }).check()
+      await teacherForm.getByRole('checkbox', { name: 'Class 5 A' }).check()
+      await teacherForm.getByLabel('Class teacher of').selectOption('5-A')
+      await teacherForm.getByText('Meena Lakshmi is the class teacher of Class 5 A now. The new teacher takes over.').waitFor()
+      await teacherForm.getByLabel('Class teacher of').selectOption('')
+      await teacherForm.getByRole('button', { name: 'Add teacher', exact: true }).click()
+      await page.getByRole('status').filter({ hasText: `Added ${teacherName}.` }).waitFor()
+      // Social Science in Class 5 A now has a teacher.
+      const class5Row = page.getByRole('table', { name: 'Teachers by class and subject' }).getByRole('row', { name: /^Class 5 A/ })
+      await class5Row.getByRole('button', { name: teacherName, exact: true }).waitFor()
+      assert.equal(await class5Row.getByText('Not assigned').count(), 0)
+      await page.getByRole('button', { name: `${teacherName}, details` }).click()
+      const sheet = page.getByRole('dialog', { name: teacherName })
+      await sheet.getByRole('button', { name: 'Remove from school', exact: true }).click()
+      await page.getByRole('dialog', { name: `Remove ${teacherName}?` }).getByRole('button', { name: 'Remove teacher', exact: true }).click()
+      await page.getByRole('status').filter({ hasText: `Removed ${teacherName} from the school.` }).waitFor()
+      await page.locator('.sd-teachers tbody tr').filter({ hasText: teacherName }).waitFor({ state: 'detached' })
+      assert.equal(await page.locator('.sd-teachers tbody tr').count(), 5)
+      console.log('PASS · the principal adds a teacher to a class and subject, sees them in the class grid, and removes them')
+    } finally {
+      // Leave the school as it was, even after a failure.
+      for (const person of await people()) {
+        if (person.phone === studentPhone || person.phone === teacherPhone) {
+          await context.request.delete(new URL('/api/school/people/' + person.id, base).href, { headers: { origin: base.origin } })
+        }
+      }
+    }
+
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(url('school'))
     await page.getByRole('heading', { name: 'School dashboard', exact: true }).waitFor()
     await page.getByRole('tab', { name: /^Lessons/ }).click()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'The dashboard fits a phone screen')
+    await page.getByRole('tab', { name: /^Students/ }).click()
+    await page.getByRole('button', { name: 'Add student', exact: true }).click()
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'The add form fits a phone screen')
+    await page.getByRole('dialog', { name: 'Add a student' }).getByRole('button', { name: 'Cancel', exact: true }).click()
     await context.close()
-    console.log('PASS · the dashboard fits a phone screen')
+    console.log('PASS · the dashboard and the add form fit a phone screen')
   }
   assert.deepEqual(errors, [], 'Unexpected browser errors')
 } finally {

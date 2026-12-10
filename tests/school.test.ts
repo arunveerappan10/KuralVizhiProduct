@@ -9,14 +9,17 @@ import test, { type TestContext } from 'node:test'
 import { createApp } from '../server/app'
 import { sampleActivity } from '../server/activity'
 import { canEdit, canFile, canView } from '../src/auth/access'
-import { accountById, accounts, schoolClasses, studentGrade, studentList, teachers, type Account } from '../src/auth/accounts'
+import { demoAccounts as accounts, isStudent, isTeacher, schoolClasses, studentGrade, type Account } from '../src/auth/accounts'
 import {
   addSegment, appendSnapshot, applyActivity, completion, createDemoLessons, createLesson, sessionTime, subjectFromText,
   type Lesson, type LessonActivity, type SchoolReport,
 } from '../src/core'
 
+const teachers = accounts.filter(isTeacher)
+const studentList = accounts.filter(isStudent)
+
 const account = (id: string): Account => {
-  const found = accountById(id)
+  const found = accounts.find((item) => item.id === id)
   assert.ok(found, id)
   return found
 }

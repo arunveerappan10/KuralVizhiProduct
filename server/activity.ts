@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { open, readFile, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { applyActivity, createDemoLessons, sessionTime, type ActivityEvent, type LessonActivity } from '../src/core'
-import { studentGrade, studentList } from '../src/auth/accounts'
+import { demoAccounts, isStudent, studentGrade } from '../src/auth/accounts'
 import { replaceLessonFile } from './store'
 
 const fileName = 'activity.json'
@@ -32,7 +32,7 @@ export function sampleActivity(now = new Date()): LessonActivity[] {
     const duration = sessionTime(lesson)
     const english = lesson.concepts.map((concept) => concept.label)
     const tamil = lesson.concepts.map((concept) => concept.aliases.find((alias) => /[஀-௿]/u.test(alias)) ?? concept.label)
-    for (const student of studentList) {
+    for (const student of demoAccounts.filter(isStudent)) {
       if (studentGrade(student) !== lesson.grade) continue
       const chance = roll(student.id + lesson.id)
       // About a third of each class has not opened the lesson yet.
@@ -66,7 +66,7 @@ export class ActivityStore {
   private writes: Promise<void> = Promise.resolve()
   private timer: NodeJS.Timeout | undefined
 
-  private constructor(private readonly directory: string, private readonly samples: LessonActivity[]) {}
+  private constructor(private readonly directory: string, private samples: LessonActivity[]) {}
 
   static async open(directory: string, options: { samples?: boolean } = {}): Promise<ActivityStore> {
     const store = new ActivityStore(directory, options.samples === false ? [] : sampleActivity())
@@ -98,6 +98,18 @@ export class ActivityStore {
     const real = [...this.records.values()]
     const taken = new Set(real.map(key))
     return [...real, ...this.samples.filter((sample) => !taken.has(key(sample)))]
+  }
+
+  /** Deletes a student's history, when the principal removes them from the school. */
+  forget(studentId: string) {
+    this.samples = this.samples.filter((record) => record.studentId !== studentId)
+    let changed = false
+    for (const [id, record] of this.records) {
+      if (record.studentId !== studentId) continue
+      this.records.delete(id)
+      changed = true
+    }
+    if (changed) this.scheduleSave()
   }
 
   /** Writes any pending changes now, for tests and shutdown. */

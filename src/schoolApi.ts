@@ -1,5 +1,7 @@
-import type { ActivityEvent, SchoolReport } from './core'
+import type { ActivityEvent, DoubtView, NewDoubt, SchoolReport } from './core'
+import type { Account, NewPerson } from './auth/accounts'
 import { sessionExpired } from './auth/session'
+import { jsonBody, request } from './api'
 
 /** Lessons and viewing history the signed-in teacher or principal may see. */
 export async function schoolReport(): Promise<SchoolReport> {
@@ -19,3 +21,29 @@ export function reportActivity(event: ActivityEvent, leavingPage = false) {
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(event),
   }).then((response) => { if (response.status === 401) sessionExpired() }).catch(() => undefined)
 }
+
+/** The principal gets everyone. A teacher gets the teachers and the students in their own classes. */
+export const listPeople = () => request<Account[]>('/api/school/people')
+export const addPerson = (person: NewPerson) => request<Account>('/api/school/people', jsonBody('POST', person))
+export const removePerson = (id: string) => request<void>('/api/school/people/' + encodeURIComponent(id), { method: 'DELETE' })
+
+const doubtsEvent = 'kuralvizhi:doubts-changed'
+
+/** Tells open pages, such as the navigation badge, that questions changed. */
+export function doubtsChanged() {
+  window.dispatchEvent(new Event(doubtsEvent))
+}
+
+/** Calls back when questions change in this tab, and returns a function that stops listening. */
+export function onDoubtsChanged(callback: () => void): () => void {
+  window.addEventListener(doubtsEvent, callback)
+  return () => window.removeEventListener(doubtsEvent, callback)
+}
+
+/** A student's own questions, the questions a teacher can answer, or every question for the principal. */
+export const listDoubts = () => request<DoubtView[]>('/api/doubts')
+export const sendDoubt = (doubt: NewDoubt) => request<DoubtView>('/api/doubts', jsonBody('POST', doubt))
+export const answerDoubts = (ids: string[], answer: string) => request<DoubtView[]>('/api/doubts/answer', jsonBody('POST', { ids, answer }))
+export const closeDoubts = (ids: string[]) => request<DoubtView[]>('/api/doubts/close', jsonBody('POST', { ids }))
+export const markDoubtsSeen = (ids: string[]) => request<void>('/api/doubts/seen', jsonBody('POST', { ids }))
+export const withdrawDoubt = (id: string) => request<void>('/api/doubts/' + encodeURIComponent(id), { method: 'DELETE' })

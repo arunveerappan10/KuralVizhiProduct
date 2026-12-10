@@ -33,6 +33,11 @@ export function canEdit(account: Account, lesson: Filed): boolean {
   return account.role === 'teacher' && canView(account, lesson)
 }
 
+/** Teachers answer students' questions in their own subjects, from students in the classes they teach. */
+export function canAnswer(account: Account, doubt: { subjectId: SubjectId; classId: string }): boolean {
+  return account.role === 'teacher' && account.subjects.includes(doubt.subjectId) && account.classIds.includes(doubt.classId)
+}
+
 /** A teacher files lessons under their own subjects and classes. A draft can leave either one unset. */
 export function canFile(account: Account, subjectId: SubjectId | undefined, grade: number | undefined): boolean {
   return account.role === 'teacher'

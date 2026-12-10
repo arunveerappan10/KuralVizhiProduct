@@ -1,9 +1,23 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, AudioLines, GraduationCap, Languages, LoaderCircle, PlayCircle, Presentation, School, UploadCloud } from 'lucide-react'
 import type { Language } from '../core'
-import { accounts, demoSchool, describeAccount, formatPhone, initials, roleName, type Account, type Role } from './accounts'
+import { demoSchool, describeAccount, formatPhone, initials, roleName, type Account, type Role } from './accounts'
 import { SignInError, type SignInRequest } from './session'
 import './auth.css'
+
+/** The sample accounts the server offers for one-click sign-in. */
+function useSampleAccounts() {
+  const [samples, setSamples] = useState<Account[] | null>(null)
+  useEffect(() => {
+    let active = true
+    fetch('/api/session/accounts', { cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() as Promise<{ accounts: Account[] }> : Promise.reject(new Error('Unavailable'))))
+      .then((body) => { if (active) setSamples(body.accounts) })
+      .catch(() => { if (active) setSamples([]) })
+    return () => { active = false }
+  }, [])
+  return samples
+}
 
 const roles: { role: Role; Icon: typeof Presentation }[] = [
   { role: 'student', Icon: GraduationCap },
@@ -12,11 +26,12 @@ const roles: { role: Role; Icon: typeof Presentation }[] = [
 ]
 
 /** Sign-in for students, teachers and the principal: a mobile number and one-time code, or a sample account. */
-export default function LoginPage({ initialRole, language, onLanguage, signIn, onSignedIn, onBack }: {
+export default function LoginPage({ initialRole, language, onLanguage, signIn, requestCode, onSignedIn, onBack }: {
   initialRole: Role
   language: Language
   onLanguage: (language: Language) => void
   signIn: (request: SignInRequest) => Promise<Account>
+  requestCode: (role: Role, phone: string) => Promise<void>
   onSignedIn: (account: Account) => void
   onBack: () => void
 }) {
@@ -29,7 +44,8 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const name = roleName(role, tamil)
-  const featured = accounts.filter((account) => account.role === role && account.featured)
+  const samples = useSampleAccounts()
+  const featured = (samples ?? []).filter((account) => account.role === role)
 
   function chooseRole(next: Role) {
     setRole(next)
@@ -38,7 +54,9 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
     setError('')
   }
 
-  function sendCode(event: FormEvent) {
+  const unreachable = () => t('Could not reach the KuralVizhi server. Check the connection and try again.', 'குரல்விழி சேவையகத்தை அணுக முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலுங்கள்.')
+
+  async function sendCode(event: FormEvent) {
     event.preventDefault()
     const digits = phone.replace(/\D/g, '').slice(-10)
     setPhone(digits)
@@ -46,13 +64,19 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
       setError(t('Enter a 10-digit mobile number.', '10 இலக்க கைபேசி எண்ணை உள்ளிடுங்கள்.'))
       return
     }
-    if (!accounts.some((account) => account.role === role && account.phone === digits)) {
-      setError(t(`No ${name.toLowerCase()} demo account uses this number. Choose one of the demo accounts below.`,
-        `இந்த எண்ணில் ${name} மாதிரிக் கணக்கு இல்லை. கீழே உள்ள மாதிரிக் கணக்குகளில் ஒன்றைத் தேர்ந்தெடுங்கள்.`))
-      return
-    }
+    setBusy(true)
     setError('')
-    setStep('code')
+    try {
+      await requestCode(role, digits)
+      setStep('code')
+    } catch (problem) {
+      setError(problem instanceof SignInError && problem.status === 404
+        ? t(`No ${name.toLowerCase()} demo account uses this number. Choose one of the demo accounts below.`,
+          `இந்த எண்ணில் ${name} மாதிரிக் கணக்கு இல்லை. கீழே உள்ள மாதிரிக் கணக்குகளில் ஒன்றைத் தேர்ந்தெடுங்கள்.`)
+        : unreachable())
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function finish(request: SignInRequest) {
@@ -64,8 +88,8 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
       setError(problem instanceof SignInError && problem.status === 401
         ? t('That code is not right. In this demo the code is 123456.', 'குறியீடு தவறு. இந்த மாதிரியில் குறியீடு 123456.')
         : problem instanceof SignInError && problem.status === 404
-          ? t('This demo account could not be found.', 'இந்த மாதிரிக் கணக்கு கிடைக்கவில்லை.')
-          : t('Could not reach the KuralVizhi server. Check the connection and try again.', 'குரல்விழி சேவையகத்தை அணுக முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலுங்கள்.'))
+          ? t('This account could not be found. It may have been removed by the principal.', 'இந்தக் கணக்கு கிடைக்கவில்லை. தலைமை ஆசிரியர் அதை நீக்கியிருக்கலாம்.')
+          : unreachable())
       setBusy(false)
     }
   }
@@ -118,7 +142,7 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
               <label htmlFor="auth-phone">{t('Mobile number', 'கைபேசி எண்')}</label>
               <div className="auth-phone"><span>+91</span><input id="auth-phone" inputMode="numeric" autoComplete="tel-national" maxLength={14}
                 value={phone} placeholder="90000 00101" onChange={(event) => setPhone(event.target.value)} /></div>
-              <button className="auth-primary">{t('Send code', 'குறியீட்டை அனுப்பு')}<ArrowRight size={16} /></button>
+              <button className="auth-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="auth-spin" /> : null}{t('Send code', 'குறியீட்டை அனுப்பு')}<ArrowRight size={16} /></button>
             </form>
           ) : (
             <form className="auth-form" onSubmit={verify} noValidate>
@@ -135,6 +159,7 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
 
           <div className="auth-demo">
             <h3>{t('Or continue with a demo account', 'அல்லது மாதிரிக் கணக்கில் தொடருங்கள்')}</h3>
+            {samples === null && <p className="auth-hint" role="status"><LoaderCircle size={14} className="auth-spin" />{t('Loading demo accounts…', 'மாதிரிக் கணக்குகள் ஏற்றப்படுகின்றன…')}</p>}
             <ul>
               {featured.map((account) => (
                 <li key={account.id}>

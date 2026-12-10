@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react'
-import { accountById, type Account, type Role } from './accounts'
+import type { Account, Role } from './accounts'
 
 // The server keeps the session in a signed, HTTP-only cookie and checks it on every request.
-// This browser remembers only which account was signed in, so the first screen can render at once.
+// This browser remembers the signed-in account only so that the first screen can render at once.
 
 const cacheKey = 'kuralvizhi.session'
 const expiredEvent = 'kuralvizhi:session-expired'
 
+/** The account the server last confirmed, when it has the fields every page reads. */
 function cachedAccount(): Account | null {
   try {
     const saved = localStorage.getItem(cacheKey)
-    const accountId = saved ? (JSON.parse(saved) as { accountId?: string }).accountId : undefined
-    return (accountId && accountById(accountId)) || null
+    const account = saved ? (JSON.parse(saved) as { account?: Account }).account : undefined
+    const complete = account && typeof account.id === 'string' && typeof account.name === 'string' && typeof account.nameTa === 'string'
+      && (account.role === 'admin' || (account.role === 'teacher' && Array.isArray(account.subjects) && Array.isArray(account.classIds))
+        || (account.role === 'student' && typeof account.classId === 'string'))
+    return complete ? account : null
   } catch {
     return null
   }
@@ -19,7 +23,7 @@ function cachedAccount(): Account | null {
 
 function remember(account: Account | null) {
   try {
-    if (account) localStorage.setItem(cacheKey, JSON.stringify({ accountId: account.id }))
+    if (account) localStorage.setItem(cacheKey, JSON.stringify({ account }))
     else localStorage.removeItem(cacheKey)
   } catch {
     /* Without storage the session still works. The first screen waits for the server. */
@@ -50,7 +54,7 @@ export function useSession() {
         if (!response.ok) throw new Error('Session check failed')
         const body = await response.json() as { account: Account | null }
         if (!active) return
-        const confirmed = body.account ? accountById(body.account.id) ?? null : null
+        const confirmed = body.account ?? null
         remember(confirmed)
         setAccount(confirmed)
       })
@@ -77,11 +81,21 @@ export function useSession() {
         method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
       })
       const body = await response.json().catch(() => ({})) as { account?: Account; error?: string }
-      const next = body.account && accountById(body.account.id)
+      const next = body.account
       if (!response.ok || !next) throw new SignInError(response.status, body.error || 'Could not sign in.')
       remember(next)
       setAccount(next)
       return next
+    },
+    /** Asks the server to send a one-time code. In the demonstration it only checks that the number is registered. */
+    async requestCode(role: Role, phone: string): Promise<void> {
+      const response = await fetch('/api/session/code', {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role, phone }),
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({})) as { error?: string }
+        throw new SignInError(response.status, body.error || 'Could not send a code.')
+      }
     },
     async signOut() {
       await fetch('/api/session', { method: 'DELETE', cache: 'no-store' }).catch(() => undefined)

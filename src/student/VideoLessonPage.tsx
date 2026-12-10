@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowUp, BookOpenText, Clock3, ListVideo, LoaderCircle, Mic, Play, Sparkles, Square, Video } from 'lucide-react'
+import { ArrowLeft, ArrowUp, BookOpenText, Clock3, ListVideo, LoaderCircle, Mic, Play, Send, Sparkles, Square, Video } from 'lucide-react'
 import {
-  clock, frameAt, parseVoiceCommand, sectionAt, spokenClock,
+  clock, frameAt, parseVoiceCommand, sectionAt, spokenClock, worthSending,
   type Language, type TutorReply, type TutorTurn, type VideoLesson,
 } from '../core'
 import { askVideo, frameUrl, videoUrl } from '../videoApi'
 import { useStudyRecord } from './useStudyRecord'
 import { LanguageSwitch } from './LessonLibrary'
+import MyQuestions, { answersSpeech, SentNotice, useAnswerReader, type MyDoubts, type SentQuestion } from './MyQuestions'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
 import './video.css'
@@ -16,6 +17,8 @@ interface Turn {
   role: 'student' | 'tutor'
   text: string
   reply?: TutorReply
+  /** For a tutor's reply, the question it answers. */
+  question?: string
 }
 
 const sourceLabels = {
@@ -25,11 +28,13 @@ const sourceLabels = {
 }
 
 /** A class video with a voice tutor. Pausing the video is how a student raises a hand. */
-export default function VideoLessonPage({ lesson, language, recordActivity = false, onLanguage, onReturn }: {
+export default function VideoLessonPage({ lesson, language, recordActivity = false, doubts, onLanguage, onReturn }: {
   lesson: VideoLesson
   language: Language
   /** Students' watching time, progress and questions are reported to the school. */
   recordActivity?: boolean
+  /** A student's questions for their teachers. */
+  doubts?: MyDoubts
   onLanguage: (language: Language) => void
   onReturn: () => void
 }) {
@@ -45,6 +50,9 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
   const [heard, setHeard] = useState('')
   const [typed, setTyped] = useState('')
   const [second, setSecond] = useState(0)
+  // Questions sent to the teacher from this page, by question text.
+  const [sent, setSent] = useState<Record<string, SentQuestion>>({})
+  const canAskTeacher = Boolean(doubts?.enabled)
   const nextTurn = useRef(0)
   const lastMoment = useRef<number | null>(null)
   const record = useStudyRecord(lesson.id, recordActivity)
@@ -64,6 +72,24 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
     silenceNotice: [phrase('I did not hear anything, so I have stopped listening. Pause the video or press Start talking to ask again.',
       'எதுவும் கேட்கவில்லை, அதனால் கேட்பதை நிறுத்திவிட்டேன். மீண்டும் கேட்க வீடியோவை நிறுத்துங்கள் அல்லது பேசத் தொடங்கு என்பதை அழுத்துங்கள்.')],
   })
+
+  const reader = useAnswerReader(conversation, voice, language)
+  const sendingPhrase = () => phrase('I am sending your question to your teacher. The answer will appear on this page.',
+    'உங்கள் கேள்வியை உங்கள் ஆசிரியருக்கு அனுப்புகிறேன். பதில் இந்தப் பக்கத்தில் தோன்றும்.')
+
+  /** Sends a question to the student's teachers, with the moment in the video the student was watching. */
+  async function sendToTeacher(question: string, reason: 'unanswered' | 'student') {
+    if (!doubts?.enabled) return
+    const atMs = Math.round((video.current?.currentTime ?? 0) * 1000)
+    setSent((items) => ({ ...items, [question]: { question, reason, state: 'sending' } }))
+    try {
+      const doubt = await doubts.send({ lessonId: lesson.id, question, language, atMs, reason })
+      setSent((items) => ({ ...items, [question]: { question, reason, state: 'sent', doubt } }))
+    } catch (problem) {
+      const error = problem instanceof Error ? problem.message : undefined
+      setSent((items) => ({ ...items, [question]: { question, reason, state: 'failed', error } }))
+    }
+  }
 
   function greeting(): SpeechPart[] {
     return [phrase(`I watched your class, ${lesson.title}. Ask me anything about it, in English or Tamil. You can also say summary, quiz me, or play the video.`,
@@ -138,15 +164,19 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
     conversation.say([phrase('Let me check.', 'ஒரு நிமிடம், பார்க்கிறேன்.')])
     try {
       const reply = await askVideo(lesson.id, { question, language, history, atMs: Math.round((element?.currentTime ?? 0) * 1000) })
-      addTurn({ role: 'tutor', text: reply.display || reply.speech, reply })
+      addTurn({ role: 'tutor', text: reply.display || reply.speech, reply, question })
       if (reply.momentMs !== null) {
         lastMoment.current = reply.momentMs
         seek(reply.momentMs)
       }
-      const offer = reply.momentMs !== null && reply.source !== 'tutor'
-        ? [phrase('Say play it to watch your teacher explain this.', 'ஆசிரியர் விளக்குவதைப் பார்க்க, காட்டு என்று சொல்லுங்கள்.')] : []
+      // Nothing in the class answers it, so the question goes to the student's teacher.
+      const toTeacher = Boolean(reply.unanswered) && canAskTeacher && worthSending(question)
+      const offer = toTeacher ? [sendingPhrase()]
+        : reply.momentMs !== null && reply.source !== 'tutor'
+          ? [phrase('Say play it to watch your teacher explain this.', 'ஆசிரியர் விளக்குவதைப் பார்க்க, காட்டு என்று சொல்லுங்கள்.')] : []
       setThinking(false)
       conversation.say([{ text: reply.speech, language }, ...offer])
+      if (toTeacher) void sendToTeacher(question, 'unanswered')
     } catch {
       setThinking(false)
       const sorry = phrase('Sorry, I could not answer that just now. Please ask again.', 'மன்னிக்கவும், இப்போது பதில் சொல்ல முடியவில்லை. மீண்டும் கேளுங்கள்.')
@@ -181,6 +211,23 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
       case 'recording':
         playClip()
         return
+      case 'teacher': {
+        const last = [...turns].reverse().find((turn) => turn.role === 'student')?.text
+        if (!canAskTeacher) conversation.say([phrase('Students can send their questions to their teacher from here.', 'மாணவர்கள் இங்கிருந்து தங்கள் கேள்விகளை ஆசிரியருக்கு அனுப்பலாம்.')])
+        else if (!last) conversation.say([phrase('Ask your question first. Then say ask my teacher to send it.', 'முதலில் உங்கள் கேள்வியைக் கேளுங்கள். பிறகு அதை அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்று சொல்லுங்கள்.')])
+        else {
+          void sendToTeacher(last, 'student')
+          conversation.say([sendingPhrase()])
+        }
+        return
+      }
+      case 'answers':
+        if (doubts?.enabled) {
+          const own = doubts.doubts.filter((doubt) => doubt.lessonId === lesson.id)
+          conversation.say(answersSpeech(own.length ? own : doubts.doubts, language))
+          return
+        }
+        break
       case 'next':
       case 'previous':
       case 'first':
@@ -297,6 +344,11 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
                     <Play size={13} fill="currentColor" />{t('Watch at', 'பார்க்க')} {clock(turn.reply.momentMs)}
                   </button>
                 )}
+                {turn.question && canAskTeacher && (sent[turn.question]
+                  ? <SentNotice sent={sent[turn.question]} language={language} onRetry={() => void sendToTeacher(turn.question!, sent[turn.question!].reason)} />
+                  : <button type="button" className="mq-ask" onClick={() => void sendToTeacher(turn.question!, 'student')}>
+                    <Send size={14} />{t('Still unsure? Ask my teacher', 'புரியவில்லையா? ஆசிரியரிடம் கேள்')}
+                  </button>)}
               </li>
             ))}
             {thinking && <li className="vl-turn vl-from-tutor vl-thinking"><LoaderCircle size={16} />{t('Checking the class video…', 'வகுப்பு வீடியோவைப் பார்க்கிறேன்…')}</li>}
@@ -321,6 +373,8 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
         </aside>
 
         <div className="vl-main">
+          {doubts?.enabled && <MyQuestions doubts={doubts.doubts} language={language} lessonId={lesson.id} speakingId={reader.speakingId}
+            onListen={voice.canSpeak ? reader.listen : undefined} onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)} />}
           {notes && <section className="vl-card"><h2><BookOpenText size={18} />{t('What this class is about', 'இந்த வகுப்பு எதைப் பற்றியது')}</h2><p>{tamil ? notes.summaryTa : notes.summary}</p></section>}
           {sections.length > 0 && (
             <section className="vl-card">

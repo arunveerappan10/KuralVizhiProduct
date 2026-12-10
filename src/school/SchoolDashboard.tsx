@@ -1,14 +1,17 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   AlertTriangle, BookOpen, CheckCircle2, ChevronRight, Clock3, Eye, GraduationCap, Info, LoaderCircle, MessageCircleQuestion,
-  Presentation, RefreshCw, School, Search, TrendingUp, Users, Video, X,
+  Presentation, RefreshCw, School, Search, Trash2, TrendingUp, UserPlus, Users, Video, X,
 } from 'lucide-react'
-import { completion, gradeName, subjectIds, subjectName, type LessonActivity, type LessonSummary, type SchoolReport, type SubjectId } from '../core'
 import {
-  accountById, classById, classLabel, demoSchool, describeAccount, formatPhone, initials, schoolClasses, studentGrade, studentList,
-  teachers, type Account, type Principal, type SchoolClass, type Student, type Teacher,
+  completion, gradeName, subjectIds, subjectName,
+  type DoubtView, type Language, type LessonActivity, type LessonSummary, type SchoolReport, type SubjectId,
+} from '../core'
+import {
+  classById, classLabel, demoSchool, describeAccount, formatPhone, initials, isStudent, isTeacher, schoolClasses, studentGrade,
+  type Account, type Principal, type SchoolClass, type Student, type Teacher,
 } from '../auth/accounts'
-import { schoolReport } from '../schoolApi'
+import { addPerson, listDoubts, listPeople, removePerson, schoolReport } from '../schoolApi'
 import './school.css'
 
 type Tab = 'classes' | 'teachers' | 'students' | 'lessons'
@@ -17,6 +20,7 @@ const day = 24 * 60 * 60 * 1000
 const percent = (value: number) => Math.round(value * 100) + '%'
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 const mean = (values: number[]) => (values.length ? sum(values) / values.length : 0)
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 function duration(ms: number): string {
   const minutes = Math.round(ms / 60000)
@@ -48,8 +52,8 @@ function Progress({ value }: { value: number }) {
   return <span className="sd-progress"><span className="sd-bar" aria-hidden="true"><i style={{ width: percent(value) }} /></span>{percent(value)}</span>
 }
 
-/** A modal panel for one student or one lesson. */
-function Sheet({ title, subtitle, close, children }: { title: string; subtitle: string; close: () => void; children: ReactNode }) {
+/** A modal panel. A form keeps it open when the backdrop is clicked, so typing is never lost. */
+function Sheet({ title, subtitle, close, children, form = false }: { title: string; subtitle: string; close: () => void; children: ReactNode; form?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = ref.current
@@ -57,8 +61,8 @@ function Sheet({ title, subtitle, close, children }: { title: string; subtitle: 
     return () => element?.close()
   }, [])
   return (
-    <dialog ref={ref} className="sd-sheet" aria-label={title} onCancel={(event) => { event.preventDefault(); close() }}
-      onClick={(event) => { if (event.target === ref.current) close() }}>
+    <dialog ref={ref} className={'sd-sheet' + (form ? ' sd-sheet-form' : '')} aria-label={title} onCancel={(event) => { event.preventDefault(); close() }}
+      onClick={(event) => { if (!form && event.target === ref.current) close() }}>
       <div className="sd-sheet-inner">
         <header>
           <div><h2>{title}</h2><p>{subtitle}</p></div>
@@ -70,9 +74,153 @@ function Sheet({ title, subtitle, close, children }: { title: string; subtitle: 
   )
 }
 
+/** The principal adds a teacher or a student. They sign in with their mobile number. */
+function AddPerson({ role, teachers, close, onAdded }: {
+  role: 'teacher' | 'student'
+  teachers: Teacher[]
+  close: () => void
+  onAdded: (person: Account) => void
+}) {
+  const teacher = role === 'teacher'
+  const [name, setName] = useState('')
+  const [nameTa, setNameTa] = useState('')
+  const [phone, setPhone] = useState('')
+  const [language, setLanguage] = useState<Language>('en')
+  const [classId, setClassId] = useState('')
+  const [subjects, setSubjects] = useState<SubjectId[]>([])
+  const [classIds, setClassIds] = useState<string[]>([])
+  const [lead, setLead] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const digits = phone.replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, '')
+  const currentLead = lead ? teachers.find((item) => item.classTeacherOf === lead) : undefined
+  const toggle = <T,>(list: T[], value: T, on: boolean) => (on ? [...list, value] : list.filter((item) => item !== value))
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const problem = name.trim().length < 2 ? 'Enter the full name.'
+      : !/^[6-9]\d{9}$/.test(digits) ? 'Enter a 10-digit mobile number that starts with 6, 7, 8 or 9.'
+        : teacher && !subjects.length ? 'Choose at least one subject.'
+          : teacher && !classIds.length ? 'Choose at least one class.'
+            : !teacher && !classId ? 'Choose the student’s class.' : ''
+    if (problem) {
+      setError(problem)
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      onAdded(await addPerson(teacher
+        ? { role: 'teacher', name, nameTa, phone: digits, language, subjects, classIds, ...(lead ? { classTeacherOf: lead } : {}) }
+        : { role: 'student', name, nameTa, phone: digits, language, classId }))
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'This person could not be added.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet form title={teacher ? 'Add a teacher' : 'Add a student'} close={close}
+      subtitle={teacher ? 'They sign in with their mobile number and teach the subjects and classes you choose.'
+        : 'They sign in with their mobile number and see the published lessons for their class.'}>
+      <form className="sd-form" onSubmit={submit} noValidate>
+        <div className="sd-form-grid">
+          <label>Full name<input value={name} maxLength={60} autoFocus autoComplete="off" onChange={(event) => setName(event.target.value)} /></label>
+          <label><span>Name in Tamil <span className="sd-optional">(optional)</span></span><input lang="ta" value={nameTa} maxLength={60} autoComplete="off" onChange={(event) => setNameTa(event.target.value)} /></label>
+          <label>Mobile number
+            <span className="sd-phone"><span aria-hidden="true">+91</span><input inputMode="numeric" autoComplete="off" value={phone} maxLength={14} placeholder="98765 43210" onChange={(event) => setPhone(event.target.value)} /></span>
+          </label>
+          <label>{teacher ? 'Teaches in' : 'Learns in'}
+            <select value={language} onChange={(event) => setLanguage(event.target.value as Language)}>
+              <option value="en">English</option>
+              <option value="ta">Tamil · தமிழ்</option>
+            </select>
+          </label>
+          {!teacher && (
+            <label>Class
+              <select value={classId} onChange={(event) => setClassId(event.target.value)}>
+                <option value="" disabled>Choose a class</option>
+                {schoolClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+        {teacher && (
+          <>
+            <fieldset className="sd-choices">
+              <legend>Subjects</legend>
+              {subjectIds.map((id) => (
+                <label key={id} className="sd-check"><input type="checkbox" checked={subjects.includes(id)}
+                  onChange={(event) => setSubjects(toggle(subjects, id, event.target.checked))} />{subjectName(id)}</label>
+              ))}
+            </fieldset>
+            <fieldset className="sd-choices">
+              <legend>Classes</legend>
+              {schoolClasses.map((item) => (
+                <label key={item.id} className="sd-check"><input type="checkbox" checked={classIds.includes(item.id)} onChange={(event) => {
+                  setClassIds(toggle(classIds, item.id, event.target.checked))
+                  if (!event.target.checked && lead === item.id) setLead('')
+                }} />{classLabel(item)}</label>
+              ))}
+            </fieldset>
+            <label className="sd-lead">Class teacher of
+              <select value={lead} disabled={!classIds.length} onChange={(event) => setLead(event.target.value)}>
+                <option value="">None</option>
+                {schoolClasses.filter((item) => classIds.includes(item.id)).map((item) => <option key={item.id} value={item.id}>{classLabel(item)}</option>)}
+              </select>
+            </label>
+            {currentLead && <p className="sd-form-note"><Info size={15} />{currentLead.name} is the class teacher of {classLabel(classById(lead)!)} now. The new teacher takes over.</p>}
+          </>
+        )}
+        <p className="sd-form-note"><Info size={15} />In this demo no SMS is sent. They sign in with their mobile number and the code 123456.</p>
+        {error && <p className="sd-error" role="alert">{error}</p>}
+        <div className="sd-form-actions">
+          <button type="button" className="sd-button" onClick={close} disabled={busy}>Cancel</button>
+          <button className="sd-button sd-primary" disabled={busy}>{busy ? <LoaderCircle size={15} className="sd-spin" /> : <UserPlus size={15} />}{teacher ? 'Add teacher' : 'Add student'}</button>
+        </div>
+      </form>
+    </Sheet>
+  )
+}
+
+/** Confirms removing a teacher or a student, and says what happens to their work. */
+function ConfirmRemove({ person, close, onRemoved }: { person: Teacher | Student; close: () => void; onRemoved: (person: Account) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const lead = person.role === 'teacher' && person.classTeacherOf ? classById(person.classTeacherOf) : undefined
+  return (
+    <Sheet form title={`Remove ${person.name}?`} subtitle={describeAccount(person)} close={() => { if (!busy) close() }}>
+      <div className="sd-confirm">
+        <p>{person.name} will no longer be able to sign in. If they are signed in now, they are signed out.</p>
+        {person.role === 'student'
+          ? <p>Their study history and their questions to teachers are deleted. This cannot be undone.</p>
+          : <p>Their lessons and class videos stay with the school, and other teachers of {person.subjects.map((id) => subjectName(id)).join(', ')} can still change them.
+            {lead ? ` ${classLabel(lead)} will need a new class teacher.` : ''}</p>}
+        {error && <p className="sd-error" role="alert">{error}</p>}
+        <div className="sd-form-actions">
+          <button type="button" className="sd-button" onClick={close} disabled={busy}>Cancel</button>
+          <button type="button" className="sd-button sd-danger" disabled={busy} onClick={async () => {
+            setBusy(true)
+            setError('')
+            try {
+              await removePerson(person.id)
+              onRemoved(person)
+            } catch (problem) {
+              setError(problem instanceof Error ? problem.message : 'This person could not be removed.')
+              setBusy(false)
+            }
+          }}>{busy ? <LoaderCircle size={15} className="sd-spin" /> : <Trash2 size={15} />}Remove {person.role}</button>
+        </div>
+      </div>
+    </Sheet>
+  )
+}
+
 /** The principal's view of the school: classes, teachers, students, and who has watched each lesson. */
 export default function SchoolDashboard({ account, onOpenLesson }: { account: Principal; onOpenLesson: (id: string) => void }) {
   const [report, setReport] = useState<SchoolReport | null>(null)
+  const [people, setPeople] = useState<Account[] | null>(null)
+  const [doubts, setDoubts] = useState<DoubtView[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<Tab>('classes')
@@ -83,18 +231,30 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
   const [lessonOpen, setLessonOpen] = useState<string | null>(null)
   const [studentOpen, setStudentOpen] = useState<string | null>(null)
   const [teacherOpen, setTeacherOpen] = useState<string | null>(null)
+  const [adding, setAdding] = useState<'teacher' | 'student' | null>(null)
+  const [removing, setRemoving] = useState<Teacher | Student | null>(null)
+  const [notice, setNotice] = useState('')
 
   function load() {
     setLoading(true)
     setError('')
-    schoolReport().then(setReport)
+    Promise.all([schoolReport(), listPeople(), listDoubts().catch(() => [] as DoubtView[])])
+      .then(([nextReport, nextPeople, nextDoubts]) => {
+        setReport(nextReport)
+        setPeople(nextPeople)
+        setDoubts(nextDoubts)
+      })
       .catch((problem) => setError(problem instanceof Error ? problem.message : 'The school report could not be loaded.'))
       .finally(() => setLoading(false))
   }
   useEffect(load, [])
 
+  const teachers = useMemo(() => (people ?? []).filter(isTeacher), [people])
+  const studentList = useMemo(() => (people ?? []).filter(isStudent), [people])
+  const personById = (id: string) => people?.find((person) => person.id === id)
+
   const view = useMemo(() => {
-    if (!report) return null
+    if (!report || !people) return null
     const now = Date.parse(report.generatedAt)
     const lessons = report.lessons
     // Students see published lessons that are filed under a subject and their class.
@@ -103,6 +263,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
     const recordOf = (studentId: string, lessonId: string) => records.get(studentId + ' ' + lessonId)
     const forGrade = (grade: number | undefined) => live.filter((lesson) => lesson.grade === grade)
     const classmates = (grade: number | undefined) => studentList.filter((student) => studentGrade(student) === grade)
+    const waiting = doubts.filter((doubt) => doubt.status === 'open')
 
     function student(person: Student) {
       const available = forGrade(studentGrade(person))
@@ -146,6 +307,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
         published: own.filter((item) => item.published).length, drafts: own.filter((item) => !item.published).length,
         reached: new Set(report.activity.filter((record) => ownIds.has(record.lessonId)).map((record) => record.studentId)).size,
         questions: sum(report.activity.filter((record) => ownIds.has(record.lessonId)).map((record) => record.questions)),
+        waiting: waiting.filter((doubt) => doubt.teachers.some((item) => item.id === teacher.id)).length,
         lastUpload: uploads[uploads.length - 1],
       }
     }
@@ -166,6 +328,9 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
     for (const item of schoolClasses) {
       if (!forGrade(item.grade).length) insights.push({ tone: 'warn', text: `${classLabel(item)} has no published lessons yet.` })
     }
+    const unassigned = waiting.filter((doubt) => !doubt.teachers.length).length
+    if (waiting.length) insights.push({ tone: 'info', text: `${plural(waiting.length, 'student question is', 'student questions are')} waiting for a teacher’s answer.` })
+    if (unassigned) insights.push({ tone: 'warn', text: `${plural(unassigned, 'question has', 'questions have')} no teacher to answer, because nobody teaches that subject in the student’s class.` })
     const gaps = live.map((item) => ({ item, stats: lesson(item) })).filter(({ stats }) => stats.notStarted.length)
       .sort((a, b) => b.stats.notStarted.length / b.stats.students.length - a.stats.notStarted.length / a.stats.students.length)
     for (const { item, stats } of gaps.slice(0, 2)) {
@@ -176,16 +341,16 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
     const best = schoolClasses.map((item) => ({ item, progress: classStats(item).progress })).sort((a, b) => b.progress - a.progress)[0]
     if (best && best.progress > 0) insights.push({ tone: 'good', text: `${classLabel(best.item)} has the highest average progress: ${percent(best.progress)}.` })
     return {
-      now, lessons, live, recordOf, studentStats, lesson, classStats, teacherStats, teaching, insights,
+      now, lessons, live, recordOf, studentStats, lesson, classStats, teacherStats, teaching, insights, waiting: waiting.length,
       sample: report.activity.some((record) => record.sample),
       active: studentList.filter((person) => studentStats.get(person.id)!.activeThisWeek).length,
       questions: sum(report.activity.filter((record) => live.some((item) => item.id === record.lessonId)).map((record) => record.questions)),
       progress: mean(studentList.map((person) => studentStats.get(person.id)!.progress)),
     }
-  }, [report])
+  }, [report, people, doubts, teachers, studentList])
 
-  if (loading && !report) return <div className="sd-state" role="status"><LoaderCircle size={22} className="sd-spin" />Loading the school report…</div>
-  if (error && !report) {
+  if (loading && !view) return <div className="sd-state" role="status"><LoaderCircle size={22} className="sd-spin" />Loading the school report…</div>
+  if (error && !view) {
     return (
       <div className="sd-state" role="alert">
         <AlertTriangle size={22} />{error}
@@ -214,6 +379,23 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
   const showClass = (id: string) => { setClassFilter(id); setSearch(''); setTab('students') }
   const showGrade = (grade: number) => { setGradeFilter(grade); setSubjectFilter('all'); setSearch(''); setTab('lessons') }
   const firstName = account.name.split(' ')[0]
+  const teacherName = (id: string | undefined) => (id ? personById(id)?.name ?? 'Former teacher' : undefined)
+
+  function added(person: Account) {
+    setAdding(null)
+    setSearch('')
+    if (person.role === 'student') setClassFilter('all')
+    setNotice(`Added ${person.name}${person.role === 'student' ? ' to ' + classLabel(classById(person.classId)!) : ''}. They can sign in with +91 ${formatPhone(person.phone)} and the code 123456.`)
+    load()
+  }
+
+  function removed(person: Account) {
+    setRemoving(null)
+    setStudentOpen(null)
+    setTeacherOpen(null)
+    setNotice(`Removed ${person.name} from the school.`)
+    load()
+  }
 
   return (
     <section className="sd-page" aria-labelledby="sd-title">
@@ -228,6 +410,11 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
       {view.sample && (
         <p className="sd-note"><Info size={16} />The demo school starts with sample viewing history for its sample lessons. Real use by students replaces it.</p>
       )}
+      {notice && (
+        <p className="sd-notice" role="status"><CheckCircle2 size={16} /><span>{notice}</span>
+          <button type="button" className="sd-icon" aria-label="Dismiss" onClick={() => setNotice('')}><X size={16} /></button>
+        </p>
+      )}
 
       <div className="sd-tiles">
         <div className="sd-tile"><Users size={18} /><strong>{studentList.length}</strong><span>Students</span><small>{view.active} active in the last 7 days</small></div>
@@ -235,7 +422,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
         <div className="sd-tile"><School size={18} /><strong>{schoolClasses.length}</strong><span>Classes</span><small>{schoolClasses.map((item) => item.id.replace('-', ' ')).join(', ')}</small></div>
         <div className="sd-tile"><BookOpen size={18} /><strong>{view.live.length}</strong><span>Lessons students can see</span><small>{view.lessons.length - view.live.length} drafts or unfiled</small></div>
         <div className="sd-tile"><TrendingUp size={18} /><strong>{percent(view.progress)}</strong><span>Average progress</span><small>Share of each class’s lessons reached</small></div>
-        <div className="sd-tile"><MessageCircleQuestion size={18} /><strong>{view.questions}</strong><span>Questions asked</span><small>By voice or typing</small></div>
+        <div className="sd-tile"><MessageCircleQuestion size={18} /><strong>{view.questions}</strong><span>Questions asked</span><small>{view.waiting ? `${view.waiting} waiting for a teacher` : 'By voice or typing'}</small></div>
       </div>
 
       {view.insights.length > 0 && (
@@ -303,6 +490,10 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
 
         {tab === 'teachers' && (
           <>
+            <div className="sd-toolbar">
+              <p>Add a teacher, or select one to see their classes and lessons. Remove a teacher who has left the school.</p>
+              <button type="button" className="sd-button sd-primary" onClick={() => setAdding('teacher')}><UserPlus size={15} />Add teacher</button>
+            </div>
             <section className="sd-assign" aria-labelledby="sd-assign-title">
               <div className="sd-assign-head">
                 <h3 id="sd-assign-title">Who teaches each class</h3>
@@ -338,7 +529,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
             <div className="sd-table-wrap">
               <table className="sd-table sd-clickable sd-teachers">
                 <caption className="sd-hidden">Teachers</caption>
-                <thead><tr><th scope="col">Teacher</th><th scope="col">Subjects</th><th scope="col">Classes</th><th scope="col">Lessons</th><th scope="col">Students reached</th><th scope="col">Questions</th><th scope="col">Last upload</th></tr></thead>
+                <thead><tr><th scope="col">Teacher</th><th scope="col">Subjects</th><th scope="col">Classes</th><th scope="col">Lessons</th><th scope="col">Students reached</th><th scope="col">Questions</th><th scope="col">Last upload</th><th scope="col"><span className="sd-hidden">Remove</span></th></tr></thead>
                 <tbody>
                   {teachers.map((teacher) => {
                     const stats = view.teacherStats(teacher)
@@ -361,13 +552,15 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                         </td>
                         <td>{stats.published} published{stats.drafts ? ` · ${stats.drafts} ${stats.drafts === 1 ? 'draft' : 'drafts'}` : ''}</td>
                         <td>{stats.reached}</td>
-                        <td>{stats.questions}</td>
+                        <td>{stats.questions}{stats.waiting > 0 && <small className="sd-waiting-count">{stats.waiting} waiting</small>}</td>
                         <td>{stats.lastUpload ? ago(stats.lastUpload, view.now) : <span className="sd-muted">Sample lessons only</span>}</td>
+                        <td><button type="button" className="sd-icon sd-remove" aria-label={`Remove ${teacher.name}`} title="Remove from school" onClick={() => setRemoving(teacher)}><Trash2 size={16} /></button></td>
                       </tr>
                     )
                   })}
                 </tbody>
               </table>
+              {!teachers.length && <p className="sd-empty">No teachers yet. Add one to get started.</p>}
             </div>
           </>
         )}
@@ -383,11 +576,12 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                 ))}
               </div>
               <label className="sd-search"><Search size={16} /><input type="search" value={search} placeholder="Search students" aria-label="Search students" onChange={(event) => setSearch(event.target.value)} /></label>
+              <button type="button" className="sd-button sd-primary" onClick={() => setAdding('student')}><UserPlus size={15} />Add student</button>
             </div>
             <div className="sd-table-wrap">
-              <table className="sd-table sd-clickable">
+              <table className="sd-table sd-clickable sd-students">
                 <caption className="sd-hidden">Students</caption>
-                <thead><tr><th scope="col">Student</th><th scope="col">Class</th><th scope="col">Lessons opened</th><th scope="col">Progress</th><th scope="col">Study time</th><th scope="col">Questions</th><th scope="col">Last active</th></tr></thead>
+                <thead><tr><th scope="col">Student</th><th scope="col">Class</th><th scope="col">Lessons opened</th><th scope="col">Progress</th><th scope="col">Study time</th><th scope="col">Questions</th><th scope="col">Last active</th><th scope="col"><span className="sd-hidden">Remove</span></th></tr></thead>
                 <tbody>
                   {shownStudents.map((person) => {
                     const stats = view.studentStats.get(person.id)!
@@ -404,6 +598,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                         <td>{duration(stats.timeMs)}</td>
                         <td>{stats.questions}</td>
                         <td>{ago(stats.lastAt, view.now)}</td>
+                        <td><button type="button" className="sd-icon sd-remove" aria-label={`Remove ${person.name}`} title="Remove from school" onClick={() => setRemoving(person)}><Trash2 size={16} /></button></td>
                       </tr>
                     )
                   })}
@@ -450,7 +645,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                         </th>
                         <td>{item.grade ? gradeName(item.grade) : <span className="sd-muted">None</span>}</td>
                         <td>{item.subjectId ? subjectName(item.subjectId) : <span className="sd-muted">None</span>}</td>
-                        <td>{(item.teacherId && accountById(item.teacherId)?.name) || <span className="sd-muted">Unknown</span>}</td>
+                        <td>{teacherName(item.teacherId) ?? <span className="sd-muted">Unknown</span>}</td>
                         <td>{visible ? `${stats.viewers.length} of ${stats.students.length}` : <span className="sd-muted">Not visible</span>}</td>
                         <td>{visible ? <Progress value={stats.progress} /> : '—'}</td>
                         <td>{visible ? stats.questions : '—'}</td>
@@ -505,6 +700,9 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                 ))}
               </ul>
             ) : <p className="sd-muted">No questions yet.</p>}
+            <footer className="sd-sheet-foot">
+              <button type="button" className="sd-button sd-danger-quiet" onClick={() => setRemoving(openStudent)}><Trash2 size={15} />Remove from school</button>
+            </footer>
           </Sheet>
         )
       })()}
@@ -522,7 +720,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
               <span><strong>{openTeacher.classIds.length}</strong>{openTeacher.classIds.length === 1 ? 'class' : 'classes'}</span>
               <span><strong>{stats.published}</strong>lessons published</span>
               <span><strong>{stats.reached}</strong>students reached</span>
-              <span><strong>{stats.questions}</strong>questions</span>
+              <span><strong>{stats.waiting}</strong>questions waiting</span>
             </div>
             {lead && <p className="sd-note"><School size={16} />Class teacher of {classLabel(lead)}.</p>}
             <h3 className="sd-sheet-heading">Classes and subjects</h3>
@@ -556,6 +754,9 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                 ))}
               </ul>
             ) : <p className="sd-muted">No lessons yet.</p>}
+            <footer className="sd-sheet-foot">
+              <button type="button" className="sd-button sd-danger-quiet" onClick={() => setRemoving(openTeacher)}><Trash2 size={15} />Remove from school</button>
+            </footer>
           </Sheet>
         )
       })()}
@@ -565,7 +766,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
         const visible = view.live.includes(openLesson)
         const questions = stats.viewers.flatMap((record) => record.recent.map((entry) => ({ ...entry, studentId: record.studentId })))
           .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
-        const teacher = openLesson.teacherId ? accountById(openLesson.teacherId)?.name : undefined
+        const teacher = teacherName(openLesson.teacherId)
         return (
           <Sheet title={openLesson.title || 'Untitled'} close={() => setLessonOpen(null)}
             subtitle={[openLesson.subjectId ? subjectName(openLesson.subjectId) : 'No subject', openLesson.grade ? gradeName(openLesson.grade) : 'No class', teacher].filter(Boolean).join(' · ')}>
@@ -607,7 +808,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                 {questions.length ? (
                   <ul className="sd-questions">
                     {questions.map((entry, index) => (
-                      <li key={index}><span lang={/[஀-௿]/u.test(entry.text) ? 'ta' : 'en'}>“{entry.text}”</span><small>{accountById(entry.studentId)?.name} · {ago(entry.at, view.now)}</small></li>
+                      <li key={index}><span lang={/[஀-௿]/u.test(entry.text) ? 'ta' : 'en'}>“{entry.text}”</span><small>{personById(entry.studentId)?.name} · {ago(entry.at, view.now)}</small></li>
                     ))}
                   </ul>
                 ) : <p className="sd-muted">No questions yet.</p>}
@@ -617,6 +818,9 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
           </Sheet>
         )
       })()}
+
+      {adding && <AddPerson role={adding} teachers={teachers} close={() => setAdding(null)} onAdded={added} />}
+      {removing && <ConfirmRemove person={removing} close={() => setRemoving(null)} onRemoved={removed} />}
     </section>
   )
 }

@@ -81,6 +81,8 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
   const [notice, setNotice] = useState("");
   const [speaking, setSpeaking] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // The lesson chosen for deletion in My lessons. Without one, Delete removes the open lesson.
+  const [deleting, setDeleting] = useState<Lesson | null>(null);
   // The recording in progress and where it was started.
   const [voiceSource, setVoiceSource] = useState<VoiceSource | null>(null);
   // Recording from the board carries on in a new clip at the clip limit, until the teacher presses Stop.
@@ -269,7 +271,7 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
     <header className="ts-page-head">
       <div><div className="ts-kicker"><span/> TEACHING WORKSPACE</div>
         <h1>Teacher Studio</h1><p>Connect each explanation to the moment on your board. You see lessons in {account.subjects.map(id => subjectName(id)).join(", ")}.</p></div>
-      <div className="ts-page-actions"><button className="ts-btn" disabled={locked || hasDraft || notebook.saveState === "saving"} onClick={() => setDialog("library")}><FolderOpen size={16}/>My lessons</button>
+      <div className="ts-page-actions"><button className="ts-btn" disabled={locked || hasDraft || notebook.saveState === "saving"} onClick={() => setDialog("library")}><FolderOpen size={16}/>My lessons{notebook.library.length > 0 && <span className="ts-count" aria-hidden="true">{notebook.library.length}</span>}</button>
         <button className="ts-btn ts-primary" disabled={locked || hasDraft || notebook.saveState === "saving"} onClick={() => setDialog("new")}><Plus size={16}/>New lesson</button></div>
     </header>
 
@@ -386,7 +388,7 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
       viewState(id, objectId); boardRef.current?.scrollIntoView({ block: "center" });
     }} onConfirm={(id, target) => { notebook.update(existing => confirmBinding(existing, id, target)); setNotice("Board reference confirmed."); }}/>
     <footer className="ts-studio-foot"><span role="status">{notice}</span>
-      <button className="ts-text-btn ts-delete" disabled={locked || hasDraft || notebook.saveState === "saving" || notebook.saveState === "new"} onClick={() => setDialog("delete")}><Trash2 size={13}/>Delete lesson</button></footer>
+      <button className="ts-text-btn ts-delete" disabled={locked || hasDraft || notebook.saveState === "saving" || notebook.saveState === "new"} onClick={() => { setDeleting(null); setDialog("delete"); }}><Trash2 size={13}/>Delete lesson</button></footer>
     {dialog === "consent" && <StudioDialog title="Record your voice for this lesson?" close={() => setDialog(null)}>
       <p>KuralVizhi records what you say and saves it with “{lesson.title}”.</p>
       <ul className="ts-consent-list">
@@ -419,27 +421,46 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
         setDialog(null);
       }}/>}
     {dialog === "library" && <StudioDialog title="My lessons" close={() => setDialog(null)}>
-      {notebook.library.length ? <div className="ts-library">{notebook.library.map(entry => <button key={entry.id} onClick={() => {
-        resetView(); notebook.open(entry); setDialog(null);
-      }}><span className="ts-card-icon"><Layers3 size={18}/></span><span><strong>{entry.title}</strong><small>{entry.subject} · {entry.grade ? gradeName(entry.grade) : "No class yet"} · {entry.published ? "Published" : "Draft"}</small></span>
-        {entry.id === lesson.id ? <Check size={16}/> : <ChevronRight size={16}/>}</button>)}</div> :
+      {notebook.library.length ? <>
+        <p className="ts-hint">Open a lesson to continue teaching it, change its title, class or subject, or delete it.</p>
+        <ul className="ts-library">{notebook.library.map(entry => <li key={entry.id}>
+          <button className="ts-library-open" aria-current={entry.id === lesson.id ? "true" : undefined} onClick={() => {
+            if (entry.id !== lesson.id) { resetView(); notebook.open(entry); }
+            setDialog(null);
+          }}><span className="ts-card-icon"><Layers3 size={18}/></span><span><strong>{entry.title}</strong><small>{entry.subject} · {entry.grade ? gradeName(entry.grade) : "No class yet"} · {entry.published ? "Published" : "Draft"}</small></span>
+            {entry.id === lesson.id ? <Check size={16}/> : <ChevronRight size={16}/>}</button>
+          <button className="ts-icon" aria-label={"Edit details of " + entry.title} title="Edit title, class and subject" onClick={() => {
+            if (entry.id !== lesson.id) { resetView(); notebook.open(entry); }
+            setDialog("details");
+          }}><Pencil size={15}/></button>
+          <button className="ts-icon ts-icon-danger" aria-label={"Delete " + entry.title} title="Delete lesson" onClick={() => { setDeleting(entry); setDialog("delete"); }}><Trash2 size={15}/></button>
+        </li>)}</ul></> :
         <p className="ts-hint">Create a lesson or add to your board to save your first draft.</p>}
     </StudioDialog>}
-    {(dialog === "clear" || dialog === "delete" || dialog === "discard") && <StudioDialog close={() => { if (!removing) setDialog(null); }}
-      title={dialog === "clear" ? "Clear the live board?" : dialog === "delete" ? "Delete this lesson?" : "Discard this explanation?"}>
-      <p>{dialog === "clear" ? "Earlier board versions and their bindings will remain available in board history." : dialog === "delete" ? "This permanently deletes “" + lesson.title + "”, including its recordings and board history." : "This removes the unsaved transcript and any audio clip."}</p>
-      <div className="ts-dialog-actions"><button className="ts-btn" disabled={removing} onClick={() => setDialog(null)}>Cancel</button>
-        <button className="ts-btn ts-danger" disabled={removing} onClick={async () => {
-          if (dialog === "delete") {
-            setRemoving(true);
-            try { await notebook.removeCurrent(); resetView(); setNotice("Lesson deleted."); }
-            catch (err) { setNotice(err instanceof Error ? err.message : "Could not delete the lesson."); }
-            finally { setRemoving(false); }
-          } else if (dialog === "clear") { changeBoard([], "Cleared board"); setSelectedId(undefined); }
-          else { capture.reset(); writtenBySpeech.current = []; }
-          setDialog(null);
-        }}>{dialog === "clear" ? "Clear board" : dialog === "delete" ? "Delete lesson" : "Discard"}</button></div>
-    </StudioDialog>}
+    {(dialog === "clear" || dialog === "delete" || dialog === "discard") && (() => {
+      const target = deleting ?? lesson;
+      const close = () => { if (!removing) { setDialog(deleting ? "library" : null); setDeleting(null); } };
+      return <StudioDialog close={close}
+        title={dialog === "clear" ? "Clear the live board?" : dialog === "delete" ? "Delete this lesson?" : "Discard this explanation?"}>
+        <p>{dialog === "clear" ? "Earlier board versions and their bindings will remain available in board history." : dialog === "delete" ? "This permanently deletes “" + target.title + "”, including its recordings and board history. Students will no longer see it." : "This removes the unsaved transcript and any audio clip."}</p>
+        <div className="ts-dialog-actions"><button className="ts-btn" disabled={removing} onClick={close}>Cancel</button>
+          <button className="ts-btn ts-danger" disabled={removing} onClick={async () => {
+            if (dialog === "delete") {
+              setRemoving(true);
+              try {
+                const open = target.id === lesson.id;
+                await notebook.remove(target.id);
+                if (open) resetView();
+                setNotice("Deleted “" + target.title + "”.");
+              }
+              catch (err) { setNotice(err instanceof Error ? err.message : "Could not delete the lesson."); }
+              finally { setRemoving(false); setDeleting(null); }
+            } else if (dialog === "clear") { changeBoard([], "Cleared board"); setSelectedId(undefined); }
+            else { capture.reset(); writtenBySpeech.current = []; }
+            setDialog(null);
+          }}>{dialog === "clear" ? "Clear board" : dialog === "delete" ? "Delete lesson" : "Discard"}</button></div>
+      </StudioDialog>;
+    })()}
     {editor && <ObjectEditor initialType={editor.type} initial={editor.initial} count={latest.objects.length} close={() => setEditor(null)}
       onSave={object => {
         const objects = editor.initial ? latest.objects.map(item => item.id === object.id ? object : item) : [...latest.objects, object];

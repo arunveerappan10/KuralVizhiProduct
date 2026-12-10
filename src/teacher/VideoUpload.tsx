@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { AlertTriangle, CheckCircle2, Circle, Eye, LoaderCircle, RotateCcw, Sparkles, Trash2, UploadCloud, Users, Video } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Circle, Eye, LoaderCircle, MessageCircleQuestion, Pencil, RotateCcw, Sparkles, Trash2, UploadCloud, Users, Video } from 'lucide-react'
 import { clock, gradeName, subjectName, type Language, type LessonActivity, type SubjectId, type VideoLesson, type VideoStage } from '../core'
 import { subjectOf } from '../auth/access'
-import { accountById, studentGrade, studentList, teacherGrades, teacherSections, type Teacher } from '../auth/accounts'
-import { schoolReport } from '../schoolApi'
+import { isStudent, studentGrade, teacherGrades, teacherSections, type Account, type Teacher } from '../auth/accounts'
+import { listDoubts, listPeople, schoolReport } from '../schoolApi'
 import { deleteVideo, frameUrl, listVideos, retryVideo, tutorStatus, updateVideo, uploadVideo, type TutorStatus } from '../videoApi'
 import '../student/video.css'
 
@@ -57,9 +57,18 @@ function Filing({ teacher, video, onChange }: { teacher: Teacher; video: VideoLe
 }
 
 /** Teachers upload a recorded class. KuralVizhi reads the board, transcribes the voice and prepares the tutor. */
-export default function VideoUpload({ account, onOpenStudent }: { account: Teacher; onOpenStudent: (id: string) => void }) {
+export default function VideoUpload({ account, onOpenStudent, onOpenQuestions }: {
+  account: Teacher
+  onOpenStudent: (id: string) => void
+  onOpenQuestions: () => void
+}) {
   const [videos, setVideos] = useState<VideoLesson[]>([])
   const [activity, setActivity] = useState<LessonActivity[]>([])
+  // The other teachers, and the students in this teacher's classes.
+  const [people, setPeople] = useState<Account[]>([])
+  const [waiting, setWaiting] = useState(0)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [newTitle, setNewTitle] = useState('')
   const [status, setStatus] = useState<TutorStatus | null>(null)
   const ai = status ? status.ai : null
   const [file, setFile] = useState<File | null>(null)
@@ -86,6 +95,8 @@ export default function VideoUpload({ account, onOpenStudent }: { account: Teach
   useEffect(() => {
     void refresh()
     tutorStatus().then(setStatus).catch(() => setUnavailable(true))
+    listPeople().then(setPeople).catch(() => undefined)
+    listDoubts().then((doubts) => setWaiting(doubts.filter((doubt) => doubt.status === 'open').length)).catch(() => undefined)
     return () => cancel.current?.()
   }, [])
 
@@ -163,6 +174,13 @@ export default function VideoUpload({ account, onOpenStudent }: { account: Teach
         Upload a recording of your class. KuralVizhi captures the board, transcribes what you say, and prepares a voice tutor.
         Students in the class you choose can then ask questions aloud in English or Tamil and hear detailed explanations, including steps you did not have time to explain.
       </p>
+      {waiting > 0 && (
+        <p className="vu-questions">
+          <MessageCircleQuestion size={18} />
+          <span>{waiting} student {waiting === 1 ? 'question is' : 'questions are'} waiting for your answer.</span>
+          <button type="button" className="vu-button" onClick={onOpenQuestions}>Answer questions</button>
+        </p>
+      )}
 
       <form className="vu-form" onSubmit={submit}>
         <label className={'vu-drop' + (over ? ' vu-over' : '')} onDragOver={(event) => { event.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
@@ -210,21 +228,36 @@ export default function VideoUpload({ account, onOpenStudent }: { account: Teach
           <article key={video.id} className="vu-item">
             {video.frames[0] ? <img className="vu-thumb" src={frameUrl(video.id, video.frames[0].id)} alt="" /> : <div className="vu-thumb"><Video size={28} /></div>}
             <div>
-              <h3>
-                {video.title || 'Untitled class'}
-                {video.status === 'processing' && <span className="vu-badge">Preparing</span>}
-                {video.status === 'failed' && <span className="vu-badge">Failed</span>}
-                {video.status === 'ready' && <span className={'vu-badge' + (video.published ? ' vu-live' : '')}>{video.published ? 'Published' : 'Ready'}</span>}
-              </h3>
+              {renaming === video.id ? (
+                <form className="vu-rename" onSubmit={(event) => {
+                  event.preventDefault()
+                  const title = newTitle.trim()
+                  if (!title) return
+                  setRenaming(null)
+                  void change(() => updateVideo(video.id, { title }))
+                }}>
+                  <label htmlFor={'vu-title-' + video.id}>Title</label>
+                  <input id={'vu-title-' + video.id} value={newTitle} maxLength={120} autoFocus onChange={(event) => setNewTitle(event.target.value)} />
+                  <button className="vu-primary" disabled={!newTitle.trim()}>Save title</button>
+                  <button type="button" className="vu-button" onClick={() => setRenaming(null)}>Cancel</button>
+                </form>
+              ) : (
+                <h3>
+                  {video.title || 'Untitled class'}
+                  {video.status === 'processing' && <span className="vu-badge">Preparing</span>}
+                  {video.status === 'failed' && <span className="vu-badge">Failed</span>}
+                  {video.status === 'ready' && <span className={'vu-badge' + (video.published ? ' vu-live' : '')}>{video.published ? 'Published' : 'Ready'}</span>}
+                </h3>
+              )}
               <p className="vu-item-meta">
                 {video.durationMs > 0 && `${clock(video.durationMs)} · `}{megabytes(video.bytes)} · {video.language === 'ta' ? 'Tamil' : 'English'}
                 {video.status === 'ready' && ` · ${video.frames.length} board photos · ${video.transcript.length} transcript lines`}
-                {video.teacherId && video.teacherId !== account.id && ` · uploaded by ${accountById(video.teacherId)?.name ?? 'another teacher'}`}
+                {video.teacherId && video.teacherId !== account.id && ` · uploaded by ${people.find((person) => person.id === video.teacherId)?.name ?? 'another teacher'}`}
               </p>
               <Filing teacher={account} video={video} onChange={(changes) => void change(() => updateVideo(video.id, changes))} />
               {(video.grade === undefined || !subjectOf(video)) && <p className="vu-ai"><AlertTriangle size={16} />Students see this video once it has a class and a subject.</p>}
               {video.published && video.grade !== undefined && (() => {
-                const classSize = studentList.filter((student) => studentGrade(student) === video.grade).length
+                const classSize = people.filter(isStudent).filter((student) => studentGrade(student) === video.grade).length
                 const viewers = activity.filter((record) => record.lessonId === video.id).length
                 return <p className="vu-reach"><Users size={15} />Watched by {viewers} of {classSize} students in {gradeName(video.grade)}</p>
               })()}
@@ -244,6 +277,8 @@ export default function VideoUpload({ account, onOpenStudent }: { account: Teach
                   ? <button type="button" className="vu-button" onClick={() => void change(() => updateVideo(video.id, { published: false }))}>Unpublish</button>
                   : <button type="button" className="vu-primary" onClick={() => void change(() => updateVideo(video.id, { published: true }))}>Publish to students</button>)}
                 {video.status === 'ready' && <button type="button" className="vu-button" onClick={() => onOpenStudent(video.id)}><Eye size={15} />Student view</button>}
+                <button type="button" className="vu-button" aria-label={`Edit title of ${video.title || 'this class video'}`} disabled={renaming === video.id}
+                  onClick={() => { setRenaming(video.id); setNewTitle(video.title) }}><Pencil size={15} />Edit title</button>
                 {(video.status === 'failed' || (video.status === 'ready' && !video.notes && ai)) && <button type="button" className="vu-button" onClick={() => void change(() => retryVideo(video.id))}><RotateCcw size={15} />{video.status === 'failed' ? 'Try again' : 'Create AI notes'}</button>}
                 <button type="button" className="vu-button vu-danger" onClick={() => {
                   if (window.confirm(`Delete “${video.title || 'this class video'}”? Students will no longer see it.`)) void change(() => deleteVideo(video.id))

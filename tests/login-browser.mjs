@@ -89,6 +89,8 @@ try {
 
   await page.getByRole('button', { name: /^உங்கள் கணக்கு, Priya S/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'வெளியேறு' }).click()
+  // Signing out returns to the home page once the server has ended the session.
+  await page.waitForFunction(() => location.hash === '#/' || location.hash === '')
   await go('login/admin')
   await page.getByRole('group', { name: 'மொழி' }).getByRole('button', { name: 'English' }).click()
   assert.equal(await page.getByRole('radio', { name: 'Principal' }).getAttribute('aria-checked'), 'true')

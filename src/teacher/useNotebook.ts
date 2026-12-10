@@ -83,15 +83,15 @@ export function useNotebook(teacher: Teacher) {
     void store(transform(current.current)).catch(() => {});
   }
 
-  async function removeCurrent() {
-    const id = current.current.id;
+  /** Deletes a saved lesson. When it is the open lesson, the next one opens. */
+  async function remove(id: string) {
     await queue.current;
     if (revisions.current.has(id)) await deleteLesson(id);
     revisions.current.delete(id);
     const remaining = library.filter(item => item.id !== id);
     setLibrary(remaining);
-    open(remaining[0] ?? draftFor(teacher));
+    if (current.current.id === id) open(remaining[0] ?? draftFor(teacher));
   }
 
-  return { lesson, current, now, open, update, store, removeCurrent, library, saveState, error, loading };
+  return { lesson, current, now, open, update, store, remove, library, saveState, error, loading };
 }

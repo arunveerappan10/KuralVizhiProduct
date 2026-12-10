@@ -127,6 +127,9 @@ test('the transcript search quotes the closest stretch of class', () => {
   assert.equal(english.momentMs, 4000)
   assert.match(quoteTeacher(lesson, 'what does x equal', 'ta', true).speech, /^இப்போது என் விளக்கச் சேவையை/)
   assert.equal(quoteTeacher(lesson, 'Hamlet', 'en').momentMs, null)
+  // A question the class does not answer goes to the student's teacher.
+  assert.equal(quoteTeacher(lesson, 'Hamlet', 'en').unanswered, true)
+  assert.equal(english.unanswered, undefined)
 })
 
 test('board moments, speech pieces and ffmpeg descriptions', () => {

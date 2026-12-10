@@ -16,6 +16,7 @@ import {
   LoaderCircle,
   LogOut,
   Menu,
+  MessageCircleQuestion,
   Mic,
   PanelLeft,
   Presentation,
@@ -29,11 +30,40 @@ import HomePage from './home/HomePage'
 import TeacherStudio from './teacher/TeacherStudio'
 import StudentWorkspace from './student/StudentWorkspace'
 import VideoUpload from './teacher/VideoUpload'
+import QuestionQueue from './teacher/QuestionQueue'
 import SchoolDashboard from './school/SchoolDashboard'
-import { demoSchool, describeAccount, homeRoute, initials, roleName, type Role } from './auth/accounts'
+import { demoSchool, describeAccount, homeRoute, initials, roleName, type Account, type Role } from './auth/accounts'
 import LoginPage from './auth/LoginPage'
 import { useSession } from './auth/session'
+import { listDoubts, onDoubtsChanged } from './schoolApi'
 import { tutorStatus, type TutorStatus } from './videoApi'
+
+/** Questions waiting for a teacher's answer, or answers a student has not seen yet. */
+function useDoubtCount(account: Account | null, route: string): number {
+  const [count, setCount] = useState(0)
+  const role = account?.role
+  useEffect(() => {
+    if (role !== 'teacher' && role !== 'student') {
+      setCount(0)
+      return
+    }
+    let active = true
+    const check = () => {
+      listDoubts().then((doubts) => {
+        if (active) setCount(doubts.filter((doubt) => role === 'teacher' ? doubt.status === 'open' : doubt.status !== 'open' && !doubt.seenAt).length)
+      }).catch(() => undefined)
+    }
+    check()
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') check() }, 30000)
+    const stop = onDoubtsChanged(check)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      stop()
+    }
+  }, [account?.id, role, route])
+  return count
+}
 
 type Panel = 'navigation' | 'accessibility' | 'status' | 'language' | 'guide' | 'profile' | null
 function hashRoute() {
@@ -120,13 +150,15 @@ export default function App() {
   const isReader = area === 'student' || area === 'library'
   const isUpload = area === 'upload'
   const isStudio = area === 'teacher'
+  const isQuestions = area === 'questions'
   const isSchool = area === 'school'
-  const isHome = !isLogin && !isReader && !isUpload && !isStudio && !isSchool
+  const isHome = !isLogin && !isReader && !isUpload && !isStudio && !isQuestions && !isSchool
   const [ai, setAi] = useState<TutorStatus | null>(null)
   const session = useSession()
   const account = session.account
+  const doubtCount = useDoubtCount(account, route)
   // Teaching tools need a teacher and the school dashboard needs the principal. Lessons need any account.
-  const requiredRole: Role | null = isUpload || isStudio ? 'teacher' : isSchool ? 'admin' : null
+  const requiredRole: Role | null = isUpload || isStudio || isQuestions ? 'teacher' : isSchool ? 'admin' : null
   const needsAccount = isReader || requiredRole !== null
   const checking = needsAccount && !account && !session.ready
   const showLogin = isLogin || (needsAccount && !account && session.ready)
@@ -139,6 +171,8 @@ export default function App() {
         ? t('Class videos', 'வகுப்பு வீடியோக்கள்')
         : isStudio
           ? t('Teacher Studio', 'ஆசிரியர் அரங்கு')
+          : isQuestions
+            ? t('Student questions', 'மாணவர் கேள்விகள்')
           : isSchool
             ? t('School dashboard', 'பள்ளிப் பார்வைப் பலகை')
             : lessonId
@@ -202,7 +236,7 @@ export default function App() {
         ? t('Server offline', 'இணைப்பு இல்லை')
         : t('Connecting', 'இணைக்கிறது')
   const statusLabel = t('System status', 'செயல்பாட்டு நிலை')
-  const navLink = (path: string, label: string, icon: ReactNode, active: boolean) => (
+  const navLink = (path: string, label: string, icon: ReactNode, active: boolean, badge?: { count: number; label: string }) => (
     <a
       href={'#/' + path}
       onClick={() => setPanel(null)}
@@ -211,6 +245,7 @@ export default function App() {
     >
       {icon}
       <span>{label}</span>
+      {badge && badge.count > 0 && <b className="nav-badge"><span aria-hidden="true">{badge.count}</span><span className="visually-hidden">, {badge.label}</span></b>}
     </a>
   )
   const libraryLabel = account?.role === 'student' ? t('My lessons', 'என் பாடங்கள்') : t('Lesson library', 'பாட நூலகம்')
@@ -222,7 +257,10 @@ export default function App() {
           {account?.role === 'admin' && navLink('school', t('School dashboard', 'பள்ளிப் பார்வைப் பலகை'), <BarChart3 />, isSchool)}
           {account?.role === 'teacher' && navLink('upload', t('Class videos', 'வகுப்பு வீடியோக்கள்'), <UploadCloud />, isUpload)}
           {account?.role === 'teacher' && navLink('teacher', t('Teacher Studio', 'ஆசிரியர் அரங்கு'), <Presentation />, isStudio)}
-          {navLink('library', libraryLabel, <BookOpen />, isReader)}
+          {account?.role === 'teacher' && navLink('questions', t('Student questions', 'மாணவர் கேள்விகள்'), <MessageCircleQuestion />, isQuestions,
+            { count: doubtCount, label: t(`${doubtCount} waiting`, `${doubtCount} காத்திருக்கின்றன`) })}
+          {navLink('library', libraryLabel, <BookOpen />, isReader, account?.role === 'student'
+            ? { count: doubtCount, label: t(`${doubtCount} new ${doubtCount === 1 ? 'answer' : 'answers'} from your teachers`, `ஆசிரியர்களிடமிருந்து ${doubtCount} புதிய பதில்கள்`) } : undefined)}
         </div>
         <div className="nav-block">
           <p className="nav-label">{t('EXPLORE', 'கண்டறிக')}</p>
@@ -308,6 +346,7 @@ export default function App() {
         language={language}
         onLanguage={setLanguage}
         signIn={session.signIn}
+        requestCode={session.requestCode}
         onBack={() => navigate('')}
         onSignedIn={(next) => {
           setLanguage(next.language)
@@ -420,7 +459,11 @@ export default function App() {
             </div>
           ) : isUpload && account?.role === 'teacher' ? (
             <div lang="en">
-              <VideoUpload account={account} onOpenStudent={(id) => navigate('student/' + id)} />
+              <VideoUpload account={account} onOpenStudent={(id) => navigate('student/' + id)} onOpenQuestions={() => navigate('questions')} />
+            </div>
+          ) : isQuestions && account?.role === 'teacher' ? (
+            <div lang="en">
+              <QuestionQueue account={account} onOpenLesson={(id) => navigate('student/' + id)} />
             </div>
           ) : isStudio && account?.role === 'teacher' ? (
             <div lang="en">

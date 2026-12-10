@@ -15,6 +15,7 @@ Voice is the main way to use KuralVizhi. A student does not need to type, read l
 - Answers are spoken in the student's language. Each answer is labelled **From your class**, **Class + KuralVizhi explanation**, or **KuralVizhi's own explanation · not in the video**.
 - The video moves to the moment the answer refers to. Saying *play it* plays the teacher's explanation, and the conversation continues when it ends.
 - Students can also say *summary*, *quiz me*, *explain it more simply*, *next part*, *Tamil*, *English* or *stop*. For example, after a quiz question the tutor checks the spoken answer and explains why.
+- When a lesson cannot answer a question, the question goes to the student's teacher, and the tutor says so. A student can also send any question with **Ask my teacher**, or by saying *ask my teacher*. The teacher's answer appears on the lesson and on **My lessons**, and **Listen** or saying *my questions* reads it aloud.
 
 **For teachers**
 
@@ -23,13 +24,16 @@ Voice is the main way to use KuralVizhi. A student does not need to type, read l
 - KuralVizhi takes a photo of each new state of the board, transcribes the teacher's speech on the server, and uses the AI tutor to write study notes. The notes contain the parts of the class with their times, the board content as text, a detailed explanation of each part, the steps the teacher assumed, Tamil terms and suggested questions in both languages.
 - Review **what the tutor learned**, then publish the class to students. Each video shows how many students in its class have watched it.
 - In **Teacher Studio**, the **Voice** button on the whiteboard records the teacher while they teach. Maths they say is written on the board, their words appear under it as they speak, and pressing **Stop** saves the explanation to the lesson, linked to the board.
+- **Student questions** lists the questions students in the teacher's classes sent, with who asked, when, and where in the lesson. The same question from several students is answered once. A question answered before can get the same answer in one step. Answers can be typed or spoken, and the teacher sees when each student has read the answer.
+- Lessons can be edited and deleted: **My lessons** in Teacher Studio has buttons to change each lesson's title, class and subject, and to delete it. A class video's title, class and subject can be changed on **Class videos**.
 - The class lists show only the classes the teacher is assigned to.
 
 **For principals**
 
 - The **School dashboard** shows every class, teacher and student. For each lesson it shows who has watched it, how far each student got, what they asked and who has not started.
+- **Add teacher** and **Add student** add people to the school, and each person can be removed. A new teacher is given subjects, classes and, if wanted, a class to lead. People sign in with their mobile number.
 - **Who teaches each class** shows every class with its class teacher and the teacher of each subject. Selecting a teacher shows their classes, lessons, and how many students in each class watched them.
-- **Needs attention** points out classes without lessons, lessons many students have not opened, and lessons that students cannot see because they have no class or subject.
+- **Needs attention** points out classes without lessons, lessons many students have not opened, lessons that students cannot see because they have no class or subject, and students' questions waiting for an answer.
 
 **For everyone**
 
@@ -71,19 +75,23 @@ The home page at `/` is public. Lessons, teaching tools and the dashboard need a
 
 Fourteen more students use the numbers 90000 00204 to 90000 00217. The dashboard lists all seventeen with their classes.
 
+**Adding and removing people.** The principal adds teachers and students on the **Teachers** and **Students** tabs of the dashboard, and removes them from their row or their details. The server keeps the school list in `DATA_DIR/people.json`, starting from the demo school above. A new person signs in with their mobile number and the code 123456; the sign-in page offers only the demo accounts. A removed person is signed out at once. A removed student's viewing history and questions are deleted. A removed teacher's lessons stay with the school, and other teachers of the subject can still change them. Each class has one class teacher, so a new class teacher takes over from the previous one.
+
 **Who sees what.** The server applies these rules to every request, so a browser cannot ask for more.
 
 | Role | Sees | Can change |
 | --- | --- | --- |
-| Student | Published lessons and class videos for their own standard that have a subject. The library groups them by subject, and saying a subject such as *maths* or *அறிவியல்* chooses it. | Nothing |
-| Teacher | Lessons in their own subjects for every class, and lessons that have no subject yet so they can file them | Lessons in their subjects. New lessons and videos go under one of their subjects and one of the classes they teach. |
-| Principal | Everything, including drafts, and the viewing report | Nothing. The dashboard is read-only. |
+| Student | Published lessons and class videos for their own standard that have a subject. The library groups them by subject, and saying a subject such as *maths* or *அறிவியல்* chooses it. Their own questions to teachers and the answers. | Their own questions: send them, and withdraw one that has no answer yet |
+| Teacher | Lessons in their own subjects for every class, and lessons that have no subject yet so they can file them. Questions from students in the classes they teach, in their subjects. | Lessons in their subjects. New lessons and videos go under one of their subjects and one of the classes they teach. Answers to those questions. |
+| Principal | Everything, including drafts, the viewing report and all students' questions | The school's teachers and students. Lessons and questions are read-only. |
+
+**Questions for teachers.** A question goes to the teachers of the lesson's subject in the student's own class, so a Class 9 A mathematics question goes to Kavitha Raman. It goes there without being asked when a board lesson has no matching explanation, or when a class video's teacher said nothing that matches and no AI tutor is set up; one word or a stray sound is not sent. A student sends any other question with **Ask my teacher**. Asking the same question again does not send it twice, and a student can have up to 20 questions waiting. The server keeps the questions in `DATA_DIR/doubts.json`. The dashboard shows how many are waiting, and warns when a question has no teacher because nobody teaches that subject in the student's class.
 
 Lessons saved before this version have no class. Teachers see them under their subject (worked out from the subject text, such as *maths*) and choose a class in **Lesson details** or on the class video. Students see them after that.
 
 **Sessions.** Signing in sets a signed, HTTP-only cookie that lasts seven days. The secret comes from `SESSION_SECRET`, or from a random `session-secret` file that the server creates in the data directory. Only the sign-in step is a demonstration: anyone can choose a sample account. A real deployment would verify the number by SMS or school sign-on.
 
-**Viewing history.** For students only, the browser reports which lessons they open, the time spent with a lesson open or a video playing, the furthest point they reach and their questions. The server keeps one record per student and lesson, with the latest five questions, in `DATA_DIR/activity.json`. Teachers see the history for their subjects and the principal sees all of it. So that the dashboard has something to show at first, the demo school starts with generated sample history for the four demonstration lessons. It is labelled as a sample, and a student's real use replaces it.
+**Viewing history.** For students only, the browser reports which lessons they open, the time spent with a lesson open or a video playing, the furthest point they reach and their questions. The server keeps one record per student and lesson, with the latest five questions, in `DATA_DIR/activity.json`. Teachers see the history for their subjects and the principal sees all of it. Removing a student deletes their history. So that the dashboard has something to show at first, the demo school starts with generated sample history for the four demonstration lessons. It is labelled as a sample, and a student's real use replaces it.
 
 ## Run with Docker Compose
 
@@ -132,7 +140,7 @@ On Vercel, the API runs as a serverless function ([server/vercel.ts](server/verc
 - Class videos are turned off. Video processing needs ffmpeg, local speech recognition and long-running work, which a serverless function cannot provide.
 - The four demonstration lessons are built in and always available.
 - Each build writes its own session secret into the function, so sign-ins work on every instance. A new deployment signs everyone out. Set `SESSION_SECRET` in the project settings to keep sessions across deployments.
-- Viewing history is kept under `/tmp` too, so only the sample history lasts.
+- Viewing history is kept under `/tmp` too, so only the sample history lasts. The same applies to people the principal adds or removes and to students' questions: changes can disappear, and the demo school returns.
 - Lessons created in Teacher Studio last only while a function instance stays warm. They can disappear after a quiet period or a redeployment. Use Docker Compose with its named volume for lasting storage.
 - Vercel limits each request to 4.5 MB, so a lesson with many audio clips or photos may fail to save.
 
@@ -144,6 +152,15 @@ On Vercel, the API runs as a serverless function ([server/vercel.ts](server/verc
 | 0:30–1:20 | Go back and choose **Student**, then **Continue as Priya S**. The interface switches to Tamil, her language; select **English** to present in English. Select **Open a lesson by voice** and say *maths*, then *adding fractions*, then ask *what does one quarter mean?* | Priya sees only Class 5 lessons, grouped by subject. The tutor lists the mathematics lessons, opens the one named, and answers aloud. |
 | 1:20–1:50 | Sign out and continue as **Senthil Kumar**. Open **Lesson library** and **Teacher Studio**. | A science teacher sees **States of Matter** only. New lessons can be filed only under Science. |
 | 1:50–3:00 | Sign out and continue as **Revathi Sundaram**. Read **Needs attention**, open **Teachers**, then **Lessons** and **Adding Fractions**. | Who teaches each class, then who watched, each student's progress, who has not started, and Priya's question from a moment ago. |
+
+## Two-minute demonstration of questions for teachers
+
+| Time | Action | What to look for |
+| --- | --- | --- |
+| 0:00–0:30 | Continue as **Karthik M**, open **Linear Equations**, and ask *How do we check the answer?* by typing or with **Start talking**. | No saved explanation answers it, so the tutor says it is sending the question to the teacher, and **Sent to Kavitha Raman** appears. **Your questions to the teacher** shows it waiting. |
+| 0:30–1:10 | Sign out and continue as **Kavitha Raman**. **Class videos** says a question is waiting; select **Answer questions**. Type or speak an answer and select **Send answer**. | Who asked, from which class, and where in the lesson. The question moves to **Answered**. |
+| 1:10–1:40 | Sign out and continue as **Karthik M**. | **My lessons** shows the **New answer**. Select **Listen**, or select **Open a lesson by voice** and say *my questions*. |
+| 1:40–2:00 | Sign out and continue as **Revathi Sundaram**. On **Students**, select **Add student**, add a student to Class 10 B, then remove them. | The new student can sign in with their number and the code 123456, and removing them signs them out. |
 
 ## Three-minute class-video demonstration
 
@@ -172,7 +189,7 @@ The original prototype links a teacher's spoken explanation to the object the te
 
 ### Teacher Studio
 
-1. Choose **New lesson** and enter its title, class, subject and language. The class and subject lists contain only the classes and subjects you are assigned to, and the dialog names them. Choose **My lessons** to reopen drafts and published lessons in your subjects.
+1. Choose **New lesson** and enter its title, class, subject and language. The class and subject lists contain only the classes and subjects you are assigned to, and the dialog names them. Choose **My lessons** to reopen drafts and published lessons in your subjects. Each lesson there has buttons to edit its title, class, subject and language, and to delete it.
 2. Add text, equations, numbers, or shapes to the whiteboard. Separate terms into individual objects when students need to reference a particular term. Select an object to edit, move, or remove it. Each board change creates a new snapshot.
 3. To teach by voice, select **Voice** on the whiteboard. The first recording in each lesson asks you to allow it; obtain your class's permission too. While you speak:
    - Maths you say, such as “3x plus 7 equals 22” or “ஒன்று கூட்டல் இரண்டு சமம் மூன்று”, is written on the board as *3x + 7 = 22* or *1 + 2 = 3*.
@@ -181,9 +198,7 @@ The original prototype links a teacher's spoken explanation to the object the te
    - Select **Stop** to save what you said as an explanation, with its audio, linked to the last thing written unless your gestures point elsewhere. Recording continues in parts of up to 30 seconds, and each part is saved as its own explanation, so you can keep teaching. If nothing was heard, nothing is added.
 4. To record one explanation and check it before saving, use **Start capture** in **Explanation capture**. Point to the relevant object, select **Stop capture**, review or type the transcript, then choose **Add explanation**. Its clock shows the recording time, up to 30 seconds. Typing an explanation and selecting its object works without a microphone. **Write maths on the board as I speak** makes this panel write on the board too.
 5. Use the binding review controls to inspect the saved board and select the intended target of an unresolved explanation. A teacher can also correct an existing association. **Board history** lets you inspect prior states. Select **Return to live board** to resume editing.
-6. Select **Publish lesson** to make it available to students of its class. A lesson without a class asks for one first. **Unpublish** removes it from the student library. **Delete lesson** asks for confirmation and removes that authored lesson, including its board history and audio clips.
-4. Use the binding review controls to inspect the saved board and select the intended target of an unresolved explanation. A teacher can also correct an existing association. **Board history** lets you inspect prior states. Select **Return to live board** to resume editing.
-5. Select **Publish lesson** to make it available to students of its class. A lesson without a class asks for one first. **Unpublish** removes it from the student library. **Delete lesson** asks for confirmation and removes that authored lesson, including its board history and audio clips.
+6. Select **Publish lesson** to make it available to students of its class. A lesson without a class asks for one first. **Unpublish** removes it from the student library. **Delete lesson**, at the bottom of the studio or next to a lesson in **My lessons**, asks for confirmation and removes that authored lesson, including its board history and audio clips.
 
 #### Physical classroom capture
 
@@ -193,7 +208,7 @@ Use **Save board image** while viewing the camera or a video frame. Each lesson 
 
 ### Student Workspace
 
-Students see the published lessons for their own class. Choose a subject, say one aloud, or search by title. Each lesson has a read-only board, a navigable timeline, timestamped explanations, and a question field. Select **Start talking** and ask aloud. The answer is spoken and the microphone opens again for the next question. Students can also say *next*, *previous*, *describe the board*, *repeat*, *play the recording*, *help*, *library*, *தமிழ்* or *stop*. In the library, **Open a lesson by voice** opens a lesson by its spoken name. Typed questions work in every browser. Natural spoken phrasings such as *which one is the hypotenuse*, *so why did the teacher subtract seven* or *கர்ணம் எது சொல்லுங்க* retrieve the same evidence as the suggested questions. Student questions are held in page memory.
+Students see the published lessons for their own class. Choose a subject, say one aloud, or search by title. Each lesson has a read-only board, a navigable timeline, timestamped explanations, and a question field. Select **Start talking** and ask aloud. The answer is spoken and the microphone opens again for the next question. Students can also say *next*, *previous*, *describe the board*, *repeat*, *play the recording*, *help*, *library*, *தமிழ்* or *stop*. In the library, **Open a lesson by voice** opens a lesson by its spoken name. Typed questions work in every browser. Natural spoken phrasings such as *which one is the hypotenuse*, *so why did the teacher subtract seven* or *கர்ணம் எது சொல்லுங்க* retrieve the same evidence as the suggested questions. A question the lesson cannot answer goes to the student's teacher, and *ask my teacher* sends the last question asked.
 
 Each successful answer opens a saved board version and identifies the linked object, the source quotation, the display timestamp, and the binding’s confirmation status. For the bilingual samples, **தமிழ்** displays an authored Tamil translation and preserves access to the original English quotation. **Read aloud** is synthesized speech. **Original teacher recording** appears when an actual clip is attached. The two fictional sample lessons have scripted text and gestures.
 
@@ -210,7 +225,7 @@ Each successful answer opens a saved board version and identifies the linked obj
 | States of Matter (Class 5) | What is a gas? | வாயு என்றால் என்ன? | *Gas* at 00:10 |
 | States of Matter (Class 5) | What does heat do? | பனிக்கட்டி எப்படி நீராகிறது? | *Heat* between ice and water at 00:17 |
 
-Ask an unrelated question such as *Who wrote Hamlet?* to see the missing-evidence response. The student can continue exploring the board afterward.
+Ask an unrelated question such as *Who wrote Hamlet?* to see the missing-evidence response. Signed in as a student, the question also goes to the teacher. The student can continue exploring the board afterward.
 
 ### How binding works
 
@@ -240,11 +255,12 @@ In the browser, the Web Speech API recognises the student's speech, and the devi
 | [src/core](src/core) | Domain models, session time, snapshot history, candidate ranking, evidence retrieval, spoken maths for the board ([boardSpeech.ts](src/core/boardSpeech.ts)), bilingual fixtures |
 | [src/components](src/components) | Shared interactive SVG board and reusable UI |
 | [src/home](src/home) | The public home page |
-| [src/auth](src/auth) | Sign-in page, the fictional school ([accounts.ts](src/auth/accounts.ts)), the access rules shared with the server ([access.ts](src/auth/access.ts)), and the session hook |
-| [src/school](src/school) | The principal's dashboard |
-| [server/session.ts](server/session.ts), [server/school.ts](server/school.ts), [server/activity.ts](server/activity.ts) | Signed session cookies, viewing reports and the class report, and the viewing-history store with its sample history |
-| [src/teacher](src/teacher) | Authoring, stateful capture, writing on the board by voice, recording consent, binding review and publishing |
-| [src/student](src/student) | Lesson library, class-video tutor ([VideoLessonPage.tsx](src/student/VideoLessonPage.tsx)), hands-free conversation loop, speech controls, evidence and timeline |
+| [src/auth](src/auth) | Sign-in page, the fictional school the server starts with ([accounts.ts](src/auth/accounts.ts)), the access rules shared with the server ([access.ts](src/auth/access.ts)), and the session hook |
+| [src/school](src/school) | The principal's dashboard, including adding and removing teachers and students |
+| [server/session.ts](server/session.ts), [server/school.ts](server/school.ts), [server/activity.ts](server/activity.ts) | Signed session cookies, viewing reports, the class report and the school list, and the viewing-history store with its sample history |
+| [server/people.ts](server/people.ts), [server/doubts.ts](server/doubts.ts) | The school list in `people.json`, and students' questions for teachers in `doubts.json` |
+| [src/teacher](src/teacher) | Authoring, stateful capture, writing on the board by voice, recording consent, binding review, publishing, and the teacher's question queue ([QuestionQueue.tsx](src/teacher/QuestionQueue.tsx)) |
+| [src/student](src/student) | Lesson library, class-video tutor ([VideoLessonPage.tsx](src/student/VideoLessonPage.tsx)), hands-free conversation loop, speech controls, evidence and timeline, and the student's questions and answers ([MyQuestions.tsx](src/student/MyQuestions.tsx)) |
 | [src/teacher/VideoUpload.tsx](src/teacher/VideoUpload.tsx) | Class-video upload, processing progress, review of the tutor's notes, publishing |
 | [server/video](server/video) | Upload storage and processing queue, ffmpeg frames and audio, Whisper transcription, shared tutor instructions, and notes and answers with Claude, Gemini or Ollama |
 | [server](server) | Express API, validation, JSON persistence and production entry point |
@@ -259,6 +275,7 @@ React, Vite, TypeScript, and Tailwind CSS provide the frontend. The client uses 
 | --- | --- |
 | `GET /api/health` | Service health |
 | `GET /api/session`, `POST /api/session`, `DELETE /api/session` | The signed-in account, sign in with `{ accountId }` or `{ role, phone, code }`, and sign out |
+| `GET /api/session/accounts`, `POST /api/session/code` | The sample accounts for the sign-in page, and the one-time code step: `{ role, phone }` returns HTTP 404 for an unknown number |
 | `GET /api/lessons` | The lessons the signed-in account may see, including the demonstration lessons |
 | `PUT /api/lessons/:id` | Validate and persist an authored lesson with its snapshots, segments, and bindings |
 | `DELETE /api/lessons/:id` | Remove an authored lesson and its associated content |
@@ -273,6 +290,12 @@ React, Vite, TypeScript, and Tailwind CSS provide the frontend. The client uses 
 | `DELETE /api/videos/:id` | Remove a class video and everything derived from it |
 | `POST /api/activity` | A student's study report: `{ kind: 'open' }`, `{ kind: 'progress', timeMs, positionMs }` or `{ kind: 'ask', question }` |
 | `GET /api/school/report` | Lessons and viewing history for the principal, or for a teacher's subjects |
+| `GET /api/school/people` | Everyone for the principal. A teacher gets the teachers and the students in their classes, without phone numbers |
+| `POST /api/school/people`, `DELETE /api/school/people/:id` | The principal adds `{ role: 'teacher', name, nameTa, phone, language, subjects, classIds, classTeacherOf }` or `{ role: 'student', name, nameTa, phone, language, classId }`, or removes a teacher or student |
+| `GET /api/doubts` | A student's own questions, the questions a teacher can answer, or every question for the principal, with names and answers |
+| `POST /api/doubts` | A student sends `{ lessonId, question, language, atMs, reason }`. Returns HTTP 201, or 200 with the waiting question when the same one was already sent |
+| `POST /api/doubts/answer`, `POST /api/doubts/close` | A teacher answers `{ ids, answer }`, or closes `{ ids }` without an answer |
+| `POST /api/doubts/seen`, `DELETE /api/doubts/:id` | A student marks answers as read `{ ids }`, or withdraws a question that has no answer yet |
 
 Every route except health, tutor status and the session routes needs a signed-in account, and returns HTTP 401 without one. Requests that change data must come from the same origin. Creating a lesson returns HTTP 201 with an assigned `revision`. Send the latest revision with subsequent saves. A conflicting edit returns HTTP 409 so another session’s work can be reloaded. Demonstration IDs are read-only. The API checks the request size, object bounds, timestamp order, references between records, and the format and container signatures of audio clips before persisting a lesson.
 
@@ -286,6 +309,9 @@ Every route except health, tutor status and the session routes needs a signed-in
 | Teachers limited to their subjects | Continue as Senthil Kumar (Science). Mathematics lessons do not appear, and the API refuses them. |
 | Students limited to their class, by subject | Continue as Priya S (Class 5 A). Only Class 5 lessons appear, under **Mathematics** and **Science**. |
 | Principal's view of who watched | Continue as Revathi Sundaram. The dashboard shows classes, teachers and students, and for each lesson who watched, how far, and what they asked. **Teachers** shows who teaches each class and subject, and each teacher's classes and lessons. |
+| Principal adds and removes people | On **Teachers** or **Students**, select **Add teacher** or **Add student**. The new person signs in with their number. Removing them signs them out. |
+| Teachers edit and delete lessons | In Teacher Studio, open **My lessons**: each lesson has edit and delete buttons. On **Class videos**, each video has **Edit title**, class and subject choices, and **Delete**. |
+| Unanswered questions reach the teacher | As Karthik M, ask *How do we check the answer?* in Linear Equations. As Kavitha Raman, answer it in **Student questions**. As Karthik, read it on **My lessons** and select **Listen**. |
 | Voice-first learning | Open a class video. The conversation starts without typing, pausing the video opens the microphone, every answer is spoken, and *play it*, *next part*, *quiz me* and *stop* work by voice. |
 | Spoken questions in the student's language | Say *Tamil* and ask in Tamil. Claude answers in simple spoken Tamil, keeping classroom words such as *equation* in English. |
 | Understanding an uploaded class | Upload a recording and open **Review what the tutor learned**: parts with times, board text, the steps the teacher assumed, and suggested questions in English and Tamil. |
@@ -315,23 +341,26 @@ The class-video tests run the real ffmpeg on a generated clip with a stand-in tr
 | Check | Result |
 | --- | --- |
 | Strict TypeScript check and Vite/Express production build | Passed on Windows with Node.js 24.18.0. |
-| Automated engine, HTTP, class-video and tutor tests | All 58 passed, including signed sessions and forged cookies, access by subject and class for lessons and class videos, viewing reports and their survival across a restart, key-free startup, restoration after a restart, image validation, bounded retries for transient Windows file locks, natural spoken English and Tamil phrasings, class-video processing with the real ffmpeg, spoken maths in English and Tamil (without writing quantities such as “half of eight is four” as equations), and the request formats for Claude, Gemini and Ollama. |
+| Automated engine, HTTP, class-video and tutor tests | All 63 passed, including adding and removing teachers and students (checks on names, numbers, subjects and classes; sign-in with the new number; immediate sign-out on removal; deletion of a removed student's history and questions; survival across a restart), students' questions (who can send, see, answer, close and withdraw them, repeated questions and the waiting limit), the *ask my teacher* and *my questions* voice commands in English and Tamil, signed sessions and forged cookies, access by subject and class for lessons and class videos, viewing reports and their survival across a restart, key-free startup, restoration after a restart, image validation, bounded retries for transient Windows file locks, natural spoken English and Tamil phrasings, class-video processing with the real ffmpeg, spoken maths in English and Tamil (without writing quantities such as “half of eight is four” as equations), and the request formats for Claude, Gemini and Ollama. |
 | Speech-to-board in Chromium 149 | No clock ran before recording, and recording started only after the teacher agreed. Scripted speech wrote *1 + 2 = 3* and *x = 5* on the board, wrote and then undid a text item, kept instructions out of the transcript, and linked the saved explanation to *x = 5*. With the panel option off, nothing was written. The **Voice** button on the board wrote *3x + 7 = 22*, showed the words under the board, and on **Stop** saved the explanation with its audio, linked to the equation. At the 30-second limit it saved the first part and kept recording. A recording with no speech added nothing. |
 | Home page and sign-in in Chromium 149 | The home page showed its example conversation in the chosen language and offered a sign-in for each role. Protected pages asked for an account, and the server refused wrong codes. Students could not open teaching tools or the dashboard, and teachers could not open the dashboard. Signing out ended the session on the server. A Tamil-speaking Class 5 student got the Tamil interface, and the principal signed in with a number and code. The home and sign-in pages fitted a 390px screen. |
 | Access by subject and class in Chromium 149 | A Class 5 student saw only Class 5 lessons, narrowed them by subject, chose *maths* by voice and asked a question aloud. A Class 9 lesson did not open for her from a link. A science teacher saw and filed only science. The principal's dashboard showed who teaches each class and each teacher's classes and lessons, her real question and progress, and fitted a 390px screen. |
+| Adding and removing people in Chromium 149 | The principal added a Class 10 B student, who signed in with the new number and the code; a number already in use was refused. Removing the student signed them out on their next page load. A teacher added for Social Science in Class 5 A filled that gap in **Who teaches each class**, and was then removed. The add form fitted a 390px screen. |
+| Questions for teachers in Chromium 149 | A Class 9 student's question that the lesson could not answer went to Kavitha Raman, who found it from **Class videos**, saw who asked and where, and answered it. The student saw the new answer on **My lessons** and heard it read aloud, and the teacher saw that it was read. The same question from a classmate got the earlier answer in one step. By voice, *ask my teacher* sent a question and *my questions* read the answers. A waiting question was withdrawn. Both pages fitted a 390px screen. Speech used a scripted provider. |
 | Vercel function bundle | Called locally: sign-in worked with the secret built into the bundle, a Class 5 student received only Class 5 lessons, the class report was refused to a student, and class videos stayed off. |
 | Class-video processing with real speech recognition | The production build processed a 44-second synthesized spoken lecture with three board states. It kept one photo for each board state and produced 15 timestamped transcript lines with Whisper small. A question about the homework was answered with the teacher's words and the right moment. |
-| Class-video flow in Chromium 149 | A teacher uploaded, reviewed and published a class. A student opened it, and the tutor greeted them, answered a spoken question aloud with its source and moment, played the teacher's part on *play it*, switched to Tamil, and stopped on request. Pausing the video reopened the conversation and *next part* moved to the next section. The phone layout kept the tutor under the video. Speech used a scripted provider, and a stand-in replaced Claude. |
-| Voice failure handling in Chromium 149 | Denied microphone access, network errors, stale recognition callbacks, interrupted read-aloud, missing Tamil voices and browsers without speech APIs all leave typed input working. |
+| Class-video flow in Chromium 149 | A teacher uploaded, reviewed and published a class. A student opened it, and the tutor greeted them, answered a spoken question aloud with its source and moment, played the teacher's part on *play it*, switched to Tamil, and stopped on request. Pausing the video reopened the conversation and *next part* moved to the next section. The phone layout kept the tutor under the video. The teacher then renamed the published video, and the library showed the new title. Speech used a scripted provider, and a stand-in replaced Claude. |
+| Voice failure handling in Chromium 149 | Denied microphone access, network errors, stale recognition callbacks, interrupted read-aloud, missing Tamil voices and browsers without speech APIs all leave typed input working. A speech error that arrives while the page is updating no longer reopens the microphone; the suite passed 10 runs out of 10 under the timing that used to trigger it. |
 | Isolated production startup | Built a separate project copy and launched its compiled server with an empty lesson store, no `.env`, and no API credentials. The main page, JavaScript bundle, health route and both seeded lessons passed HTTP checks. |
 | Production HTTP | The application and built assets were served on port 3000. The health endpoint returned `{"status":"ok"}`. |
 | CI HTTP checks exercised locally | Both phases of the CI smoke script passed against a native production process on port 3000 with no credentials. Publishing, process restart, retrieval of the saved board and deletion all passed. |
-| Teacher workflow in Chromium 149 | Created and edited a lesson, selected a term by keyboard, captured and played a synthetic microphone clip, kept a board recording for a typed transcript in a browser without speech recognition, reviewed an ambiguous binding, cleared the board, published, reloaded, restored the original term in Student Workspace, and deleted the test lesson. |
+| Teacher workflow in Chromium 149 | Created and edited a lesson, selected a term by keyboard, captured and played a synthetic microphone clip, kept a board recording for a typed transcript in a browser without speech recognition, reviewed an ambiguous binding, cleared the board, published, reloaded, restored the original term in Student Workspace, renamed the lesson from **My lessons**, and deleted it there. |
 | Student workflow in Chromium 149 | Checked English and Tamil evidence, unknown questions, the original teacher quotation, and read-only navigation. Tested a 390px viewport, high contrast and 125% text. Dictation, stop and replay callbacks used a test speech provider. |
 | Classroom capture in Chromium 149 | Used synthetic camera and microphone input to exercise consent, recording, playback, file validation and timestamped image capture. Checked saved JPEGs after reload, the student photo gallery and device release on close. |
 | Written Tamil demonstration content | AI bilingual editorial review completed for eight teacher statements, eight board states and six question pairs. [Tamil review record](docs/tamil-review.md) |
-| Container execution on GitHub-hosted Ubuntu | **Passed** for commit 9a51cbe. The workflow built and started the app without a `.env` file, signed in as a demo teacher, checked that signed-out requests are refused, published a lesson, ran the student browser checks in Chromium on port 3000, and verified that the lesson survived container recreation. [Successful Docker validation run for commit 9a51cbe](https://github.com/arunveerappan10/KuralVizhiProduct/actions/runs/48589518251) · [Workflow](.github/workflows/docker-validation.yml) |
-| Not yet verified | A native-speaker review of the new Tamil text on the home page, the sign-in page and the two Class 5 lessons. Live responses from Claude, Gemini and Ollama, because this machine has no keys or local model. The request formats were checked against scripted replies and the published documentation. A real microphone and real voices in Chrome and Edge. A Docker build with the class-video dependencies. |
+| Container execution on GitHub-hosted Ubuntu | **Passed** for commit 0a7987e. The workflow built and started the app without a `.env` file, signed in as a demo teacher, checked that signed-out requests are refused, published a lesson, ran the student browser checks in Chromium on port 3000, and verified that the lesson survived container recreation. [Successful Docker validation run for commit 0a7987e](https://github.com/arunveerappan10/KuralVizhiProduct/actions/runs/48622224236) · [Workflow](.github/workflows/docker-validation.yml) |
+| CI sequence exercised locally for this version | Against a production process with empty data: the publish check, all nine browser suites (60 checks), a restart, and the restore check passed. |
+| Not yet verified | A native-speaker review of the new Tamil text on the home page, the sign-in page, the two Class 5 lessons, and the students' questions and answers. A teacher speaking an answer with a real microphone. Live responses from Claude, Gemini and Ollama, because this machine has no keys or local model. The request formats were checked against scripted replies and the published documentation. A real microphone and real voices in Chrome and Edge. A Docker build with the class-video dependencies. |
 
 The workflow builds and starts the application from a checkout without a `.env` file. It checks the health endpoint, bundled assets, published demonstrations, and real Chromium interactions on port 3000. It creates a test lesson, recreates the service, and checks that the lesson and board survive in the named volume. Failures include Compose status and container logs in the job output. The cleanup step removes the job’s containers and volume. The passing hosted job is the Docker acceptance result.
 
@@ -346,6 +375,7 @@ npm run test:classroom-browser
 npm run test:voice-browser
 npm run test:login-browser
 npm run test:school-browser
+npm run test:questions-browser
 npm run test:board-speech-browser
 npm run build && npm run test:video-browser
 ```
@@ -356,6 +386,7 @@ The class-video browser check starts its own server with a stand-in tutor, so it
 
 - **Sign-in and access.** The server checks a signed session cookie on every request and applies the role, subject and class rules. The sign-in step is a demonstration: anyone can choose a sample account, and the code is always 123456. Before holding real student data, a deployment needs real sign-in (SMS or school single sign-on), its own `SESSION_SECRET`, HTTPS and a retention policy.
 - **Viewing history.** Only students are recorded: lessons opened, study time, furthest point and their latest five questions. Teachers of the subject and the principal can see it. India's DPDP Act 2023 requires verifiable parental consent for students under 18, and it applies to this history.
+- **The school list and students' questions.** Names and mobile numbers are kept in `people.json`, and questions with their answers in `doubts.json`, both in the data directory. Only the principal sees phone numbers. A student's questions are visible to that student, the teachers of the subject in their class, and the principal. Removing a student deletes their history and questions. The same consent rules apply.
 - **Class videos.** Uploaded videos, board photos and transcripts stay in the server's data directory. Speech recognition for uploads runs on the server. When an API key is set, board photos, the transcript and students' questions are sent to Anthropic's API to write notes and answers. Use recordings that the teacher and students have agreed to share.
 - **AI answers.** The tutor is told to stay with what the class covered, never to invent what the teacher said, and to label its own explanations. It can still make mistakes, so students see the source of every answer and can watch the teacher's moment.
 - **Microphone and recording.** Nothing records until the teacher agrees, once for each lesson. Teacher clips run for up to 30 seconds; recording from the board continues in new clips until the teacher stops. The client accepts WebM, Ogg, and MP4 audio with a 1 MiB limit per clip. Saved recordings accompany their lesson in local storage. Use fictional or consented material. Browser dictation may send audio to the browser vendor’s speech service.
@@ -374,6 +405,8 @@ The class-video browser check starts its own server with a stand-in tutor, so it
 | Tamil answers are shown but not spoken | Use Edge, which has natural Tamil voices, or install a Tamil voice on the device. |
 | Gemini answers stop with a quota message | The free tier has per-minute and per-day limits. Wait a minute, set `GEMINI_MODEL` to another free model, or add a paid key. Students meanwhile hear the teacher's words. |
 | A lesson or class video does not appear for students | Check that it is published and has a class and a subject. Students see only lessons for their own class. Sign in as the principal and open **Lessons** to see which ones students cannot see. |
+| A student's question has no teacher | Nobody teaches that subject in the student's class. The principal sees a warning in **Needs attention**; add a teacher for that subject and class on **Teachers**. |
+| A new teacher or student cannot sign in | Check the number on the dashboard and choose the right role on the sign-in page. Numbers must be ten digits starting with 6, 7, 8 or 9, and each number belongs to one person. |
 | Everyone was signed out | Sessions are signed with `SESSION_SECRET`, or with the `session-secret` file in the data directory. Changing or deleting it signs everyone out. On Vercel, each deployment signs everyone out unless `SESSION_SECRET` is set. |
 | Port 3000 is in use | Stop the process using the port or change the host-side Compose port mapping. Direct Node runs also accept the `PORT` process environment variable. |
 | The image build cannot download packages | Check network access for Docker image pulls and npm dependency installation, then rerun the build. |

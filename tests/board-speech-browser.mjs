@@ -150,7 +150,7 @@ try {
 
   await button('Delete lesson').click()
   await dialog.getByRole('button', { name: 'Delete lesson' }).click()
-  await footer.getByText('Lesson deleted.').waitFor()
+  await footer.getByText(/^Deleted “.+”\.$/).waitFor()
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

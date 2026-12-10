@@ -10,6 +10,7 @@ import { normalize } from '../core/matching'
 import { subjectOf } from '../auth/access'
 import { classById, classLabel, type Account } from '../auth/accounts'
 import { frameUrl } from '../videoApi'
+import MyQuestions, { answersSpeech, useAnswerReader, type MyDoubts } from './MyQuestions'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
 
@@ -58,11 +59,13 @@ function spokenList(items: string[], tamil: boolean, joiner = tamil ? ' அல�
 
 const everySubject = /^(?:all|all subjects|all lessons|every subject|everything|எல்லாம்|எல்லாப் பாடங்களும்|எல்லா பாடங்களும்|அனைத்தும்|அனைத்துப் பாடங்களும்)$/u
 
-export default function LessonLibrary({ account, lessons, videos = [], language, onLanguage, onSelectLesson }: {
+export default function LessonLibrary({ account, lessons, videos = [], doubts, language, onLanguage, onSelectLesson }: {
   account: Account
   lessons: Lesson[]
   /** Published class videos, listed first. */
   videos?: VideoLesson[]
+  /** A student's questions for their teachers, and the answers. */
+  doubts?: MyDoubts
   language: Language
   onLanguage: (language: Language) => void
   onSelectLesson: (id: string) => void
@@ -101,9 +104,13 @@ export default function LessonLibrary({ account, lessons, videos = [], language,
     if (subject !== 'all' && !available.includes(subject)) setSubject('all')
   }, [subject, available.join()])
 
+  const newAnswers = (doubts?.doubts ?? []).filter((doubt) => doubt.status !== 'open' && !doubt.seenAt).length
+
   function prompt(): SpeechPart[] {
     if (!total) return [phrase('No lessons are published for your class yet.', 'உங்கள் வகுப்புக்கு இன்னும் பாடங்கள் எதுவும் வெளியிடப்படவில்லை.')]
-    const hello = student ? (tamil ? `வணக்கம் ${firstName}! ` : `Hello ${firstName}! `) : ''
+    const answered = newAnswers ? (tamil ? `உங்கள் ஆசிரியர்கள் ${newAnswers} கேள்விகளுக்குப் பதில் அளித்துள்ளனர். கேட்க ‘என் கேள்விகள்’ என்று சொல்லுங்கள். `
+      : `Your teachers answered ${newAnswers} of your questions. Say my questions to hear ${newAnswers === 1 ? 'it' : 'them'}. `) : ''
+    const hello = (student ? (tamil ? `வணக்கம் ${firstName}! ` : `Hello ${firstName}! `) : '') + answered
     if (subject === 'all' && available.length > 1) {
       const names = spokenList(available.map((id) => subjectName(id, tamil)), tamil, tamil ? ', ' : ' and ')
       return [phrase(`${hello}You have lessons in ${names}. Say a subject, or a lesson name such as ${titles}.`,
@@ -119,6 +126,7 @@ export default function LessonLibrary({ account, lessons, videos = [], language,
     onUtterance: chooseLesson,
     silenceNotice: [phrase('I did not hear anything, so I have stopped listening.', 'எதுவும் கேட்கவில்லை, அதனால் கேட்பதை நிறுத்திவிட்டேன்.')],
   })
+  const reader = useAnswerReader(conversation, voice, language)
 
   useEffect(() => {
     // "Library" was spoken inside a lesson, so keep the conversation going here.
@@ -144,6 +152,15 @@ export default function LessonLibrary({ account, lessons, videos = [], language,
       conversation.sayAfterUpdate([next
         ? { text: `இனி தமிழில் பேசலாம். ${titlesIn(subject, true)} என்று சொல்லுங்கள்.`, language: 'ta' }
         : { text: `Now speaking English. You can say ${titlesIn(subject, false)}.`, language: 'en' }])
+      return
+    }
+    if (command?.kind === 'answers' && doubts?.enabled) {
+      conversation.say(answersSpeech(doubts.doubts, language))
+      return
+    }
+    if (command?.kind === 'teacher' && doubts?.enabled) {
+      conversation.say([phrase('Open a lesson and ask your question there. If the lesson cannot answer it, it goes to your teacher.',
+        'ஒரு பாடத்தைத் திறந்து அங்கே உங்கள் கேள்வியைக் கேளுங்கள். பாடத்தில் பதில் இல்லையென்றால், அது உங்கள் ஆசிரியருக்குச் செல்லும்.')])
       return
     }
     if (command) {
@@ -220,6 +237,12 @@ export default function LessonLibrary({ account, lessons, videos = [], language,
           </button>
           <p className="sw-talk-status" role="status">{status}{conversation.talking && heard && <span className="sw-talk-heard" lang={language}>“{heard}”</span>}</p>
           {voice.voiceMessage && <p className="sw-talk-status">{voice.voiceMessage}</p>}
+        </div>
+      )}
+      {doubts?.enabled && (
+        <div className="sw-my-questions">
+          <MyQuestions doubts={doubts.doubts} language={language} speakingId={reader.speakingId} onListen={voice.canSpeak ? reader.listen : undefined}
+            onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)} onOpenLesson={onSelectLesson} />
         </div>
       )}
       {(grades.length > 1 || available.length > 0) && (

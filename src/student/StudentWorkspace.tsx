@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowLeft, ArrowRight, ArrowUp, AudioLines, BookOpen, CheckCircle2, ChevronLeft, ChevronRight,
   Camera, Clock3, Crosshair, FileQuestion, Layers3, Link2, LoaderCircle, MessageCircle, Mic,
-  Monitor, RotateCcw, Square, Volume2,
+  Monitor, RotateCcw, Send, Square, Volume2,
 } from 'lucide-react'
 import { listLessons } from '../api'
 import { listVideos } from '../videoApi'
@@ -10,11 +10,12 @@ import VideoLessonPage from './VideoLessonPage'
 import Board from '../components/Board'
 import type { Account } from '../auth/accounts'
 import {
-  askQuestion, formatTime, isVideoLessonId, parseVoiceCommand, sessionTime,
+  askQuestion, formatTime, isVideoLessonId, parseVoiceCommand, sessionTime, worthSending,
   type BoardSnapshot, type VideoLesson, type EvidenceReference, type Lesson, type SpeechSegment,
 } from '../core'
 import { normalize, previousStep } from '../core/matching'
 import LessonLibrary, { demoSubject, demoTitle, LanguageSwitch, type Language } from './LessonLibrary'
+import MyQuestions, { answersSpeech, SentNotice, useAnswerReader, useMyDoubts, type MyDoubts, type SentQuestion } from './MyQuestions'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
 import { useStudyRecord } from './useStudyRecord'
@@ -103,11 +104,13 @@ const languageConfirmation: Record<Language, SpeechPart> = {
   ta: { text: 'இனி தமிழில் பேசலாம். உங்கள் கேள்வியைக் கேளுங்கள்.', language: 'ta' },
 }
 
-function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }: {
+function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, onReturn }: {
   lesson: Lesson
   language: Language
   /** Students' study time, progress and questions are reported to the school. */
   recordActivity: boolean
+  /** A student's questions for their teachers. */
+  doubts: MyDoubts
   onLanguage: (language: Language) => void
   onReturn: () => void
 }) {
@@ -119,6 +122,7 @@ function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }
   const [recordingError, setRecordingError] = useState(false)
   const [highlight, setHighlight] = useState<string | undefined>()
   const [audioPlaying, setAudioPlaying] = useState(false)
+  const [sent, setSent] = useState<SentQuestion | null>(null)
   const greeted = useRef(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const resultRef = useRef<HTMLElement | null>(null)
@@ -172,6 +176,24 @@ function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }
     silenceNotice: [phrase('I did not hear anything, so I have stopped listening. Press Start talking when you are ready.',
       'எதுவும் கேட்கவில்லை, அதனால் கேட்பதை நிறுத்திவிட்டேன். தயாரானதும் ‘பேசத் தொடங்கு’ பொத்தானை அழுத்துங்கள்.')],
   })
+
+  const reader = useAnswerReader(conversation, voice, language)
+  const lessonDoubts = doubts.doubts.filter((doubt) => doubt.lessonId === lesson.id)
+  const sendingPhrase = () => phrase('I am sending your question to your teacher. The answer will appear on this page.',
+    'உங்கள் கேள்வியை உங்கள் ஆசிரியருக்கு அனுப்புகிறேன். பதில் இந்தப் பக்கத்தில் தோன்றும்.')
+
+  /** Sends a question to the student's teachers, with the board moment the student was looking at. */
+  async function sendToTeacher(text: string, reason: 'unanswered' | 'student') {
+    if (!doubts.enabled) return
+    setSent({ question: text, reason, state: 'sending' })
+    try {
+      const doubt = await doubts.send({ lessonId: lesson.id, question: text, language, reason, ...(snapshot ? { atMs: snapshot.at } : {}) })
+      setSent((current) => (current?.question === text ? { question: text, reason, state: 'sent', doubt } : current))
+    } catch (problem) {
+      const error = problem instanceof Error ? problem.message : undefined
+      setSent((current) => (current?.question === text ? { question: text, reason, state: 'failed', error } : current))
+    }
+  }
 
   const talkState = !conversation.talking ? 'off'
     : audioPlaying ? 'recording'
@@ -257,6 +279,8 @@ function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }
       ...(example ? [phrase(`You can ask a question, for example: ${example}`, `கேள்வி கேட்கலாம். உதாரணமாக: ${example}`)] : []),
       phrase('You can also say next, back, describe the board, repeat, play the recording, Tamil, or stop.',
         'அடுத்தது, பின்னால், பலகையை விவரி, மீண்டும் சொல்லு, ஆசிரியர் குரலை இயக்கு, English, நிறுத்து என்றும் சொல்லலாம்.'),
+      ...(doubts.enabled ? [phrase('To send your question to your teacher, say ask my teacher. To hear their answers, say my questions.',
+        'கேள்வியை ஆசிரியருக்கு அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்றும், அவர்களின் பதில்களைக் கேட்க ‘என் கேள்விகள்’ என்றும் சொல்லுங்கள்.')] : []),
     ]
   }
 
@@ -325,6 +349,17 @@ function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }
         handsFreeHandoff.active = true
         onReturn()
         return
+      case 'teacher':
+        if (!doubts.enabled) conversation.say([phrase('Students can send their questions to their teacher from here.', 'மாணவர்கள் இங்கிருந்து தங்கள் கேள்விகளை ஆசிரியருக்கு அனுப்பலாம்.')])
+        else if (!reply) conversation.say([phrase('Ask your question first. Then say ask my teacher to send it.', 'முதலில் உங்கள் கேள்வியைக் கேளுங்கள். பிறகு அதை அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்று சொல்லுங்கள்.')])
+        else {
+          void sendToTeacher(reply.text, 'student')
+          conversation.say([sendingPhrase()])
+        }
+        return
+      case 'answers':
+        conversation.say(answersSpeech(lessonDoubts.length ? lessonDoubts : doubts.doubts, language))
+        return
       case 'language':
         if (command.language === language) conversation.say([languageConfirmation[language]])
         else {
@@ -353,6 +388,7 @@ function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }
     const text = rawText.trim().slice(0, 600)
     if (!text) return
     resetPlayback()
+    setSent(null)
     const evidence = askQuestion(lesson, { text, language, snapshotId: snapshot?.id })
     record.asked(text)
     const answered = evidence && lesson.segments.find((item) => item.id === evidence.segmentId)
@@ -364,10 +400,14 @@ function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }
       setHighlight(evidence.objectId)
       spoken = explanationParts(answered, objectLabel(evidence.snapshotId, evidence.objectId))
     } else {
+      const firstBoard = step === 0 && previousStep(normalize(text))
+      // A question the lesson cannot answer goes to the student's teacher.
+      const toTeacher = !firstBoard && doubts.enabled && worthSending(text)
       spoken = [
-        { text: step === 0 && previousStep(normalize(text)) ? firstBoardMessage : notFoundMessage, language },
-        phrase('Try another question, or say help.', 'வேறு கேள்வி கேளுங்கள், அல்லது ‘உதவி’ என்று சொல்லுங்கள்.'),
+        { text: firstBoard ? firstBoardMessage : notFoundMessage, language },
+        toTeacher ? sendingPhrase() : phrase('Try another question, or say help.', 'வேறு கேள்வி கேளுங்கள், அல்லது ‘உதவி’ என்று சொல்லுங்கள்.'),
       ]
+      if (toTeacher) void sendToTeacher(text, 'unanswered')
     }
     setReply({ text, evidence })
     setQuestion('')
@@ -521,8 +561,16 @@ function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }
                   {segment.audioUrl && <div className="sw-recording"><span>{tamil ? 'ஆசிரியரின் ஒலிப்பதிவு' : 'Original teacher recording'}</span><audio key={segment.id} ref={audioRef} controls preload="none" src={segment.audioUrl} onPlay={() => { voice.stopVoice(); setAudioPlaying(true) }} onPause={() => setAudioPlaying(false)} onEnded={() => setAudioPlaying(false)} onError={() => setRecordingError(true)} aria-label={tamil ? 'ஆசிரியரின் ஒலிப்பதிவு' : 'Original teacher recording'} />{recordingError && <p>{tamil ? 'ஒலிப்பதிவை இயக்க முடியவில்லை.' : 'This recording could not be played.'}</p>}</div>}
                 </> : <p className="sw-panel-message">{tamil ? 'இந்தப் பலகைப் பதிவுக்கு விளக்கம் சேமிக்கப்படவில்லை.' : 'No teacher explanation was saved for this board state.'}</p>}
               {responseText && (voice.canSpeak ? <button type="button" className="sw-read" onClick={voice.voiceState === 'speaking' ? voice.stopVoice : readExplanation}>{voice.voiceState === 'speaking' ? <Square size={15} /> : utterancePlayed ? <RotateCcw size={15} /> : <Volume2 size={16} />}{voice.voiceState === 'speaking' ? (tamil ? 'பேச்சை நிறுத்து' : 'Stop reading') : utterancePlayed ? (tamil ? 'மீண்டும் வாசி' : 'Read again') : (tamil ? 'உரக்க வாசி' : 'Read aloud')}</button> : <p className="sw-type-hint">{tamil ? 'குரல் வாசிப்பு இங்கே கிடைக்கவில்லை.' : 'Read-aloud is unavailable in this browser.'}</p>)}
+              {reply && sent?.question === reply.text && <SentNotice sent={sent} language={language} onRetry={() => void sendToTeacher(sent.question, sent.reason)} />}
+              {reply && doubts.enabled && sent?.question !== reply.text && (
+                <button type="button" className="mq-ask" onClick={() => void sendToTeacher(reply.text, 'student')}>
+                  <Send size={14} />{tamil ? 'புரியவில்லையா? ஆசிரியரிடம் கேள்' : 'Still unsure? Ask my teacher'}
+                </button>
+              )}
             </div>
           </section>
+          {doubts.enabled && <MyQuestions doubts={doubts.doubts} language={language} lessonId={lesson.id} speakingId={reader.speakingId}
+            onListen={voice.canSpeak ? reader.listen : undefined} onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)} />}
           {voice.voiceMessage && <p className="sw-feedback" role="status">{voice.voiceMessage}</p>}
         </div>
       </div>
@@ -542,6 +590,8 @@ export default function StudentWorkspace({ account, lessonId, onSelectLesson, la
   const loading = loadedView !== view
   const [localLanguage, setLocalLanguage] = useState<Language>('en')
   const language = sharedLanguage ?? localLanguage
+  // Kept here so that answers keep arriving while the student moves between the library and lessons.
+  const doubts = useMyDoubts(account.role === 'student')
   function setLanguage(value: Language) {
     setLocalLanguage(value)
     onLanguageChange?.(value)
@@ -549,6 +599,8 @@ export default function StudentWorkspace({ account, lessonId, onSelectLesson, la
   useEffect(() => {
     let active = true
     setError(false)
+    // Each page the student opens also shows any new answers from their teachers.
+    doubts.reload()
     Promise.all([listLessons(), listVideos().catch(() => [])]).then(([result, classVideos]) => {
       if (!active) return
       setLessons(result.filter((lesson) => lesson.published))
@@ -560,11 +612,11 @@ export default function StudentWorkspace({ account, lessonId, onSelectLesson, la
   if (loading) return <div className="sw-empty sw-loading" role="status"><LoaderCircle size={23} />{language === 'ta' ? 'பாடங்கள் ஏற்றப்படுகின்றன…' : 'Loading lessons…'}</div>
   if (error) return <div className="sw-empty" role="alert"><BookOpen size={28} /><h2>{language === 'ta' ? 'பாடங்களை ஏற்ற முடியவில்லை' : 'Could not load the lessons'}</h2><button className="sw-read" type="button" onClick={() => setRetry((value) => value + 1)}><RotateCcw size={15}/>{language === 'ta' ? 'மீண்டும் முயற்சி' : 'Try again'}</button></div>
   const recordActivity = account.role === 'student'
-  if (!lessonId) return <LessonLibrary account={account} lessons={lessons} videos={videos.filter((video) => video.published)} language={language} onLanguage={setLanguage} onSelectLesson={onSelectLesson} />
+  if (!lessonId) return <LessonLibrary account={account} lessons={lessons} videos={videos.filter((video) => video.published)} doubts={doubts} language={language} onLanguage={setLanguage} onSelectLesson={onSelectLesson} />
   // A ready video opens by link before it is published, so a teacher can preview it.
   const classVideo = isVideoLessonId(lessonId) ? videos.find((item) => item.id === lessonId) : undefined
-  if (classVideo) return <VideoLessonPage key={classVideo.id} lesson={classVideo} language={language} recordActivity={recordActivity} onLanguage={setLanguage} onReturn={() => onSelectLesson()} />
+  if (classVideo) return <VideoLessonPage key={classVideo.id} lesson={classVideo} language={language} recordActivity={recordActivity} doubts={doubts} onLanguage={setLanguage} onReturn={() => onSelectLesson()} />
   const lesson = lessons.find((item) => item.id === lessonId)
   if (!lesson) return <div className="sw-empty"><BookOpen size={28} /><h2>{language === 'ta' ? 'பாடம் கிடைக்கவில்லை' : 'Lesson unavailable'}</h2><p>{language === 'ta' ? 'இந்தப் பாடம் நீக்கப்பட்டிருக்கலாம் அல்லது இன்னும் வெளியிடப்படவில்லை.' : 'This lesson may have been deleted or is awaiting publication.'}</p><button type="button" className="sw-read" onClick={() => onSelectLesson()}><ArrowLeft size={15} />{language === 'ta' ? 'பாட நூலகம்' : 'Return to library'}</button></div>
-  return <LessonReader key={lesson.id} lesson={lesson} language={language} recordActivity={recordActivity} onLanguage={setLanguage} onReturn={() => onSelectLesson()} />
+  return <LessonReader key={lesson.id} lesson={lesson} language={language} recordActivity={recordActivity} doubts={doubts} onLanguage={setLanguage} onReturn={() => onSelectLesson()} />
 }

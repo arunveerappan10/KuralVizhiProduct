@@ -322,7 +322,7 @@ export function quoteTeacher(lesson: VideoLesson, question: string, language: La
     const text = lead + (tamil
       ? 'இந்த வகுப்பில் ஆசிரியர் அதைப் பற்றிப் பேசியதாக எனக்குக் கிடைக்கவில்லை. ஆசிரியர் பயன்படுத்திய சொற்களுடன் மீண்டும் கேளுங்கள்.'
       : 'I could not find that in what your teacher said in this class. Try asking with words the teacher used.')
-    return { speech: text, display: text, source: 'teacher', momentMs: null }
+    return { speech: text, display: text, source: 'teacher', momentMs: null, unanswered: true }
   }
   const speech = lead + (tamil
     ? `வகுப்பில் ${spokenClock(found.start, 'ta')} அளவில் ஆசிரியர் சொன்னது: ${found.text}`

@@ -1,6 +1,7 @@
 import { subjectName, type Language, type SubjectId } from '../core'
 
 // The demonstration school. Every person, school and phone number here is fictional.
+// The server starts with these people and saves the principal's changes in people.json.
 // A real deployment would load accounts from the school's records and verify the phone by SMS.
 
 export type Role = 'admin' | 'teacher' | 'student'
@@ -55,7 +56,8 @@ export const schoolClasses: SchoolClass[] = [
 ]
 
 const palette = ['#126c54', '#3b3f8f', '#8a4b0c', '#9b3a31', '#245f55', '#6b3f8c', '#1f5f8b', '#8c3d62']
-const color = (index: number) => palette[index % palette.length]
+/** The colour behind a person's initials, chosen by their place in the school list. */
+export const colorFor = (index: number) => palette[index % palette.length]
 const allClasses = schoolClasses.map((item) => item.id)
 
 type StudentRow = [id: string, name: string, nameTa: string, phone: string, classId: string, language: Language, featured?: boolean]
@@ -81,10 +83,11 @@ const studentRows: StudentRow[] = [
 ]
 
 const students: Student[] = studentRows.map(([id, name, nameTa, phone, classId, language, featured = false], index) => ({
-  id: 'student-' + id, role: 'student', name, nameTa, phone, classId, language, featured, color: color(index + 2),
+  id: 'student-' + id, role: 'student', name, nameTa, phone, classId, language, featured, color: colorFor(index + 2),
 }))
 
-export const accounts: Account[] = [
+/** The people the demonstration school starts with. The principal can add and remove teachers and students. */
+export const demoAccounts: Account[] = [
   {
     id: 'admin-revathi', role: 'admin', name: 'Revathi Sundaram', nameTa: 'ரேவதி சுந்தரம்', phone: '9000000001',
     language: 'en', color: '#5b3f8c', featured: true,
@@ -112,10 +115,14 @@ export const accounts: Account[] = [
   ...students,
 ]
 
-export const accountById = (id: string) => accounts.find((account) => account.id === id)
 export const classById = (id: string) => schoolClasses.find((item) => item.id === id)
-export const teachers = accounts.filter((account): account is Teacher => account.role === 'teacher')
-export const studentList = accounts.filter((account): account is Student => account.role === 'student')
+export const isTeacher = (account: Account): account is Teacher => account.role === 'teacher'
+export const isStudent = (account: Account): account is Student => account.role === 'student'
+
+/** A teacher or student the principal adds. The server gives them an id and a colour. */
+export type NewPerson =
+  | { role: 'teacher'; name: string; nameTa?: string; phone: string; language: Language; subjects: SubjectId[]; classIds: string[]; classTeacherOf?: string }
+  | { role: 'student'; name: string; nameTa?: string; phone: string; language: Language; classId: string }
 
 export const studentGrade = (student: Student) => classById(student.classId)?.grade
 

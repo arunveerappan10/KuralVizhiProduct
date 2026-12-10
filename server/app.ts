@@ -3,8 +3,10 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { canEdit, canFile, canView, subjectOf } from '../src/auth/access'
 import { ActivityStore } from './activity'
+import { DoubtStore, doubtRoutes } from './doubts'
+import { PeopleStore } from './people'
 import { identifier, lessonSchema } from './schema'
-import { schoolRoutes } from './school'
+import { lessonSummaries, schoolRoutes } from './school'
 import { Sessions, sessionRoutes, sessionSecret, signedIn, signedInAs } from './session'
 import { LessonStore, RequestError, lessonByteLimit } from './store'
 import { videoRoutes } from './video/routes'
@@ -27,8 +29,10 @@ export interface AppOptions {
 
 export async function createApp(dataDirectory: string, staticDirectory?: string, options: AppOptions = {}) {
   const store = await LessonStore.open(dataDirectory)
-  const sessions = new Sessions(await sessionSecret(dataDirectory, options.sessionSecret ?? process.env.SESSION_SECRET))
+  const people = await PeopleStore.open(dataDirectory)
+  const sessions = new Sessions(await sessionSecret(dataDirectory, options.sessionSecret ?? process.env.SESSION_SECRET), people)
   const activity = await ActivityStore.open(dataDirectory, { samples: options.sampleActivity })
+  const doubts = await DoubtStore.open(dataDirectory)
   const videos = options.videos === false ? null : await VideoStore.open(path.join(dataDirectory, 'videos'), {
     transcriber: options.transcriber ?? whisperTranscriber(path.join(dataDirectory, 'models')),
     tutor: options.tutor !== undefined ? options.tutor : chooseTutor(),
@@ -58,7 +62,7 @@ export async function createApp(dataDirectory: string, staticDirectory?: string,
     next()
   })
   api.get('/health', (_request, response) => { response.json({ status: 'ok' }) })
-  api.use(sessionRoutes(sessions))
+  api.use(sessionRoutes(sessions, people))
   // Teachers see their own subjects, students see their class's published lessons, and the principal sees all.
   api.get('/lessons', (_request, response) => {
     const account = signedIn(response)
@@ -90,7 +94,8 @@ export async function createApp(dataDirectory: string, staticDirectory?: string,
     response.sendStatus(204)
   })
   if (videos) api.use(videoRoutes(videos))
-  api.use(schoolRoutes({ lessons: store, videos, activity }))
+  api.use(schoolRoutes({ lessons: store, videos, activity, people, doubts }))
+  api.use(doubtRoutes({ doubts, people, lessons: () => lessonSummaries({ lessons: store, videos }) }))
   api.use((_request, response) => { response.status(404).json({ error: 'API route could not be found.' }) })
   app.use('/api', api)
   if (staticDirectory) {

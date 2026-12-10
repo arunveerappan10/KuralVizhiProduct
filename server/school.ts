@@ -2,9 +2,12 @@ import express from 'express'
 import { z } from 'zod'
 import { sessionTime, type LessonSummary } from '../src/core'
 import { canView, subjectOf } from '../src/auth/access'
+import { isStudent } from '../src/auth/accounts'
 import type { ActivityStore } from './activity'
+import type { DoubtStore } from './doubts'
+import type { PeopleStore } from './people'
 import { identifier } from './schema'
-import { signedIn } from './session'
+import { signedIn, signedInAs } from './session'
 import { RequestError, type LessonStore } from './store'
 import type { VideoStore } from './video/store'
 
@@ -17,34 +20,71 @@ const eventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ask'), lessonId: identifier, question: z.string().trim().min(1).max(1000) }).strict(),
 ])
 
-/** Viewing reports from students, and the class report for the principal and teachers. */
-export function schoolRoutes(stores: { lessons: LessonStore; videos: VideoStore | null; activity: ActivityStore }) {
-  const router = express.Router()
+/** Every board lesson and class video, in the form the school report and students' questions use. */
+export function lessonSummaries(stores: { lessons: LessonStore; videos: VideoStore | null }): LessonSummary[] {
+  const board = stores.lessons.list().map((lesson): LessonSummary => ({
+    id: lesson.id, kind: 'board', title: lesson.title, subject: lesson.subject, subjectId: subjectOf(lesson),
+    grade: lesson.grade, teacherId: lesson.teacherId, published: lesson.published, isDemo: lesson.isDemo,
+    createdAt: lesson.createdAt, durationMs: sessionTime(lesson),
+  }))
+  const videos = (stores.videos?.list() ?? []).map((video): LessonSummary => ({
+    id: video.id, kind: 'video', title: video.title, subject: video.subject, subjectId: subjectOf(video),
+    grade: video.grade, teacherId: video.teacherId, published: video.published, isDemo: false,
+    createdAt: video.createdAt, durationMs: video.durationMs, status: video.status,
+  }))
+  return [...videos, ...board]
+}
 
-  function summaries(): LessonSummary[] {
-    const board = stores.lessons.list().map((lesson): LessonSummary => ({
-      id: lesson.id, kind: 'board', title: lesson.title, subject: lesson.subject, subjectId: subjectOf(lesson),
-      grade: lesson.grade, teacherId: lesson.teacherId, published: lesson.published, isDemo: lesson.isDemo,
-      createdAt: lesson.createdAt, durationMs: sessionTime(lesson),
-    }))
-    const videos = (stores.videos?.list() ?? []).map((video): LessonSummary => ({
-      id: video.id, kind: 'video', title: video.title, subject: video.subject, subjectId: subjectOf(video),
-      grade: video.grade, teacherId: video.teacherId, published: video.published, isDemo: false,
-      createdAt: video.createdAt, durationMs: video.durationMs, status: video.status,
-    }))
-    return [...videos, ...board]
-  }
+/** Viewing reports from students, the class report for the principal and teachers, and the school's people. */
+export function schoolRoutes(stores: {
+  lessons: LessonStore; videos: VideoStore | null; activity: ActivityStore; people: PeopleStore; doubts: DoubtStore
+}) {
+  const router = express.Router()
+  const summaries = () => lessonSummaries(stores)
 
   router.get('/school/report', (_request, response) => {
     const account = signedIn(response)
     if (account.role === 'student') throw new RequestError(403, 'Class reports are for teachers and the principal.')
     const lessons = summaries().filter((lesson) => canView(account, lesson))
     const visible = new Set(lessons.map((lesson) => lesson.id))
+    // History of students who have left the school is not reported.
+    const students = new Set(stores.people.list().filter(isStudent).map((student) => student.id))
     response.json({
       generatedAt: new Date().toISOString(),
       lessons,
-      activity: stores.activity.list().filter((record) => visible.has(record.lessonId)),
+      activity: stores.activity.list().filter((record) => visible.has(record.lessonId) && students.has(record.studentId)),
     })
+  })
+
+  // The principal sees everyone. A teacher sees the other teachers and the students in their own classes,
+  // without phone numbers.
+  router.get('/school/people', (_request, response) => {
+    const account = signedIn(response)
+    if (account.role === 'student') throw new RequestError(403, 'The school list is for teachers and the principal.')
+    if (account.role === 'admin') {
+      response.json(stores.people.list())
+      return
+    }
+    const classes = new Set(account.classIds)
+    response.json(stores.people.list()
+      .filter((person) => person.role === 'teacher' || (person.role === 'student' && classes.has(person.classId)))
+      .map((person) => ({ ...person, phone: '' })))
+  })
+
+  router.post('/school/people', express.json({ limit: '8kb' }), async (request, response) => {
+    signedInAs(response, 'admin')
+    response.status(201).json(await stores.people.add(request.body))
+  })
+
+  // A removed student's study history and questions are deleted. A removed teacher's lessons stay with the school.
+  router.delete('/school/people/:id', async (request, response) => {
+    signedInAs(response, 'admin')
+    const person = await stores.people.remove(request.params.id)
+    if (person.role === 'student') {
+      stores.activity.forget(person.id)
+      await stores.doubts.forgetStudent(person.id)
+    }
+    response.sendStatus(204)
   })
 
   router.post('/activity', express.json({ limit: '8kb' }), (request, response) => {

@@ -3,12 +3,14 @@ import { readFile, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import express, { type Request, type Response } from 'express'
 import { z } from 'zod'
-import { accountById, accounts, demoOtp, type Account, type Role } from '../src/auth/accounts'
+import { demoOtp, type Account, type Role } from '../src/auth/accounts'
+import type { PeopleStore } from './people'
 import { RequestError, replaceLessonFile } from './store'
 
 // Sign-in sessions live in a signed, HTTP-only cookie. Every API route reads the account from it,
 // so a browser cannot claim another role or subject. Only the sign-in step itself is a demonstration:
 // the one-time code is always 123456 and the sample accounts can be chosen with one click.
+// The account is looked up on every request, so a person the principal removes is signed out at once.
 
 const cookieName = 'kuralvizhi_session'
 const lifetimeMs = 7 * 24 * 60 * 60 * 1000
@@ -47,7 +49,7 @@ function readCookie(header: string | undefined, name: string): string | undefine
 }
 
 export class Sessions {
-  constructor(private readonly secret: Buffer) {}
+  constructor(private readonly secret: Buffer, private readonly people: Pick<PeopleStore, 'find'>) {}
 
   private sign(value: string): string {
     return createHmac('sha256', this.secret).update(value).digest('base64url')
@@ -62,7 +64,7 @@ export class Sessions {
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
     const age = Date.now() - parseInt(issued, 36)
     if (!(age > -60_000 && age < lifetimeMs)) return null
-    return accountById(id) ?? null
+    return this.people.find(id) ?? null
   }
 
   issue(request: Request, response: Response, account: Account) {
@@ -91,25 +93,37 @@ export function signedInAs<R extends Role>(response: Response, ...roles: R[]): E
   return account as Extract<Account, { role: R }>
 }
 
+const role = z.enum(['admin', 'teacher', 'student'])
+const phone = z.string().regex(/^\d{10}$/)
 const signInSchema = z.union([
   z.object({ accountId: z.string().max(64) }).strict(),
-  z.object({ role: z.enum(['admin', 'teacher', 'student']), phone: z.string().regex(/^\d{10}$/), code: z.string().max(12) }).strict(),
+  z.object({ role, phone, code: z.string().max(12) }).strict(),
 ])
+const codeSchema = z.object({ role, phone }).strict()
 
-/** GET, POST and DELETE /api/session. */
-export function sessionRoutes(sessions: Sessions) {
+/** GET, POST and DELETE /api/session, the sample accounts, and the one-time code step. */
+export function sessionRoutes(sessions: Sessions, people: Pick<PeopleStore, 'find' | 'findByPhone' | 'list'>) {
   const router = express.Router()
   router.get('/session', (_request, response) => {
     response.json({ account: (response.locals.account as Account | null) ?? null })
+  })
+  // The sample accounts offered on the sign-in page. People the principal adds are not listed.
+  router.get('/session/accounts', (_request, response) => {
+    response.json({ accounts: people.list().filter((person) => person.featured) })
+  })
+  // A real deployment sends the code by SMS here. The demonstration only checks that the number is registered.
+  router.post('/session/code', express.json({ limit: '4kb' }), (request, response) => {
+    const result = codeSchema.safeParse(request.body)
+    if (!result.success) throw new RequestError(400, 'Send a role and a ten-digit mobile number.')
+    if (!people.findByPhone(result.data.role, result.data.phone)) throw new RequestError(404, 'No demonstration account matches.')
+    response.sendStatus(204)
   })
   router.post('/session', express.json({ limit: '4kb' }), (request, response) => {
     const result = signInSchema.safeParse(request.body)
     if (!result.success) throw new RequestError(400, 'Send an account, or a role, a ten-digit mobile number and a code.')
     const body = result.data
     // The demonstration accepts a sample account directly, or a registered number with the code 123456.
-    const account = 'accountId' in body
-      ? accountById(body.accountId)
-      : accounts.find((item) => item.role === body.role && item.phone === body.phone)
+    const account = 'accountId' in body ? people.find(body.accountId) : people.findByPhone(body.role, body.phone)
     if (!account) throw new RequestError(404, 'No demonstration account matches.')
     if ('code' in body && body.code.trim() !== demoOtp) throw new RequestError(401, 'That code is not right.')
     sessions.issue(request, response, account)

@@ -214,3 +214,4 @@ html[data-contrast="high"] .sw-talk-button[aria-pressed="true"] { background: #6
 .sw-grade-filter { display: inline-flex; align-items: center; gap: 8px; font-size: .86rem; font-weight: 650; color: var(--sw-muted); }
 .sw-grade-filter select { min-height: 40px; border: 1px solid var(--sw-line); border-radius: 8px; background: var(--sw-paper); padding: 0 10px; font: inherit; color: inherit; }
 html[data-contrast="high"] .sw-subjects button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
+.sw-my-questions { margin: 0 0 1.3rem; }

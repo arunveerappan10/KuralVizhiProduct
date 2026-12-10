@@ -37,6 +37,24 @@ test('questions, including ones that start with a control word, are never treate
   assert.equal(askQuestion(linear, { text: questions[0], language: 'en' })?.segmentId, 'linear-move')
 })
 
+test('students can send a question to their teacher and hear the answers by voice, in English and Tamil', () => {
+  const cases: [string, string][] = [
+    ['Ask my teacher', 'teacher'], ['ask the teacher', 'teacher'], ['Can you ask my teacher about this?', 'teacher'],
+    ['send it to my teacher', 'teacher'], ['send this question to the teacher', 'teacher'], ['tell my teacher', 'teacher'],
+    ['I want to ask my teacher', 'teacher'], ['ஆசிரியரிடம் கேள்', 'teacher'], ['ஆசிரியரிடம் கேளுங்கள்', 'teacher'],
+    ['இதை டீச்சரிடம் கேளு', 'teacher'], ['ஆசிரியருக்கு அனுப்பு', 'teacher'], ['இந்தக் கேள்வியை ஆசிரியருக்கு அனுப்புங்கள்', 'teacher'],
+    ['My questions', 'answers'], ["Read my teacher's answers", 'answers'], ['What did my teacher say?', 'answers'],
+    ['Has my teacher replied yet?', 'answers'], ['teachers answers', 'answers'],
+    ['என் கேள்விகள்', 'answers'], ['ஆசிரியர் பதில்', 'answers'], ['ஆசிரியரின் பதில்கள்', 'answers'],
+  ]
+  for (const [spoken, kind] of cases) assert.equal(parseVoiceCommand(spoken)?.kind, kind, spoken)
+  // Lesson questions that mention the teacher or an answer stay questions.
+  for (const question of ['What is the answer?', 'Why did the teacher subtract seven?', 'What did the teacher write?',
+    'ask my teacher why x is 5', 'teacher said subtract what does it mean', 'விடை என்ன?']) {
+    assert.equal(parseVoiceCommand(question), null, question)
+  }
+})
+
 test('a spoken lesson name selects one lesson in either language, and vague requests select none', () => {
   const choices = [
     { id: 'demo-linear', names: ['Linear Equations', 'Mathematics', 'நேரியல் சமன்பாடுகள்', 'கணிதம்'] },

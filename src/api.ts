@@ -1,7 +1,8 @@
 import type { Lesson } from './core'
 import { sessionExpired } from './auth/session'
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+/** A JSON request to the KuralVizhi server. Errors carry the server's message. */
+export async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { cache: 'no-store', ...options })
   if (response.status === 401) sessionExpired()
   if (!response.ok) {
@@ -11,6 +12,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
+
+export const jsonBody = (method: string, body: unknown): RequestInit =>
+  ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 export function listLessons(): Promise<Lesson[]> {
   return request('/api/lessons')

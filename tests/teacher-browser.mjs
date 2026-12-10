@@ -157,16 +157,26 @@ try {
   console.log('PASS · restored historical board, published, reloaded, and retrieved student evidence')
 
   await enterStudio()
+  // My lessons lists each lesson with buttons to change its details and to delete it.
   await button('My lessons').click()
-  await dialog.getByRole('button').filter({ hasText: title }).click()
-  await button('Delete lesson').click()
+  await dialog.getByRole('button', { name: 'Edit details of ' + title, exact: true }).click()
+  const renamed = title + ' (revised)'
+  await dialog.getByLabel('Lesson title').fill(renamed)
+  await dialog.getByRole('button', { name: 'Save details', exact: true }).click()
+  await page.getByRole('heading', { name: renamed, exact: true }).waitFor()
+  await page.locator('.ts-save-state').filter({ hasText: 'Saved locally' }).waitFor()
+  const stored = await (await context.request.get(new URL('/api/lessons', base).href)).json()
+  assert.equal(stored.find(lesson => lesson.id === savedId)?.title, renamed, 'The new title is saved')
+  await button('My lessons').click()
+  await dialog.getByRole('button', { name: 'Delete ' + renamed, exact: true }).click()
+  await dialog.getByText(`This permanently deletes “${renamed}”`, { exact: false }).waitFor()
   await dialog.getByRole('button', { name: 'Delete lesson', exact: true }).click()
-  await page.getByText('Lesson deleted.', { exact: true }).waitFor()
+  await page.getByText(`Deleted “${renamed}”.`, { exact: true }).waitFor()
   const remaining = await (await context.request.get(new URL('/api/lessons', base).href)).json()
   assert.ok(!(Array.isArray(remaining) ? remaining : remaining.lessons).some(lesson => lesson.id === savedId))
   savedId = undefined
   assert.deepEqual(errors, [], 'Unexpected browser errors')
-  console.log('PASS · deleted test lesson and confirmed removal from storage')
+  console.log('PASS · renamed the lesson and deleted it from My lessons, and confirmed both in storage')
 } catch (error) {
   await mkdir('.qa', { recursive: true })
   await page.screenshot({ path: '.qa/teacher-browser-failure.png', fullPage: true }).catch(() => {})

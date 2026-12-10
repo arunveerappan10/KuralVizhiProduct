@@ -32,6 +32,25 @@ export async function replaceLessonFile(temporary: string, destination: string, 
   }
 }
 
+/** Replaces a JSON file in one step, so a crash never leaves half a file. */
+export async function writeJsonFile(directory: string, fileName: string, value: unknown): Promise<void> {
+  await mkdir(directory, { recursive: true })
+  const temporary = path.join(directory, '.writing-' + randomUUID())
+  const file = await open(temporary, 'wx', 0o600)
+  try {
+    try {
+      await file.writeFile(JSON.stringify(value), 'utf8')
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    await replaceLessonFile(temporary, path.join(directory, fileName))
+  } catch (error) {
+    await unlink(temporary).catch(() => undefined)
+    throw error
+  }
+}
+
 export class LessonStore {
   private readonly lessons = new Map<string, StoredLesson>()
   private pending: Promise<unknown> = Promise.resolve()

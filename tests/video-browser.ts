@@ -190,6 +190,19 @@ try {
   assert.ok(layout.gap >= 0 && layout.gap < 140, 'The tutor follows the video on a phone')
   await shot('4-phone')
   console.log('PASS · on a phone the voice tutor sits directly under the video without sideways scrolling')
+
+  // The teacher renames the published video. Students see the new title.
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(base + '#/upload')
+  await page.getByRole('button', { name: 'Edit title of Solving 3x + 7 = 22' }).click()
+  const rename = page.locator('.vu-rename')
+  await rename.getByLabel('Title').fill('Solving linear equations')
+  await rename.getByRole('button', { name: 'Save title' }).click()
+  await page.locator('.vu-item').filter({ has: page.getByRole('heading', { name: /^Solving linear equations/ }) }).getByText('Published', { exact: true }).waitFor()
+  // The student switched to Tamil earlier, so the library is opened by its address.
+  await page.goto(base + '#/library')
+  await page.locator('.sw-lesson-card h3').filter({ hasText: 'Solving linear equations' }).waitFor()
+  console.log('PASS · the teacher renames a published class video, and the library shows the new title')
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()
