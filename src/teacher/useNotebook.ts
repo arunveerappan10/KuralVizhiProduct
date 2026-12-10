@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteLesson, listLessons, saveLesson } from "../api";
-import { createLesson, sessionTime, type Lesson } from "../core";
+import { createLesson, sessionTime, subjectName, type Lesson } from "../core";
+import type { Teacher } from "../auth/accounts";
 
 type SavedLesson = Lesson & { revision?: number };
 type SaveState = "new" | "saving" | "saved" | "error";
 
-export function useNotebook() {
-  const [lesson, setLesson] = useState(() => createLesson("Untitled lesson", "Mathematics"));
+/** A new draft in the teacher's first subject. The teacher chooses its class before publishing. */
+function draftFor(teacher: Teacher): Lesson {
+  const subjectId = teacher.subjects[0];
+  return { ...createLesson("Untitled lesson", subjectName(subjectId), teacher.language), subjectId };
+}
+
+export function useNotebook(teacher: Teacher) {
+  const [lesson, setLesson] = useState(() => draftFor(teacher));
   const [library, setLibrary] = useState<Lesson[]>([]);
   const [loading, setLoading] = useState(true);
   const [saveState, setSaveState] = useState<SaveState>("new");
@@ -83,7 +90,7 @@ export function useNotebook() {
     revisions.current.delete(id);
     const remaining = library.filter(item => item.id !== id);
     setLibrary(remaining);
-    open(remaining[0] ?? createLesson("Untitled lesson", "Mathematics"));
+    open(remaining[0] ?? draftFor(teacher));
   }
 
   return { lesson, current, now, open, update, store, removeCurrent, library, saveState, error, loading };

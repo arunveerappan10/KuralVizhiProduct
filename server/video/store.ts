@@ -6,7 +6,7 @@ import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import {
   findInTranscript, frameAt, isVideoLessonId, spokenClock,
-  type Language, type TutorReply, type TutorRequest, type VideoFrame, type VideoLesson, type VideoStage,
+  type Language, type SubjectId, type TutorReply, type TutorRequest, type VideoFrame, type VideoLesson, type VideoStage,
 } from '../../src/core'
 import { RequestError, replaceLessonFile } from '../store'
 import { distinctMoments, grabFrame, probe, readAudio, sampleTimes } from './media'
@@ -33,9 +33,14 @@ export interface VideoStoreOptions {
 export interface NewVideo {
   title: string
   subject: string
+  subjectId?: SubjectId
+  grade?: number
+  teacherId?: string
   language: Language
   mime: string
 }
+
+export type VideoChanges = Partial<Pick<VideoLesson, 'title' | 'subject' | 'subjectId' | 'grade' | 'published'>>
 
 function fail(stage: VideoStage, error: unknown): string {
   const detail = error instanceof Error ? error.message : 'Unknown error'
@@ -125,6 +130,9 @@ export class VideoStore {
     }
     const lesson: VideoLesson = {
       id, title: details.title, subject: details.subject, language: details.language,
+      ...(details.subjectId ? { subjectId: details.subjectId } : {}),
+      ...(details.grade ? { grade: details.grade } : {}),
+      ...(details.teacherId ? { teacherId: details.teacherId } : {}),
       createdAt: new Date().toISOString(), published: false, status: 'processing', stage: 'reading', progress: 0,
       durationMs: 0, bytes, mime: details.mime, frames: [], transcript: [],
     }
@@ -134,7 +142,7 @@ export class VideoStore {
     return lesson
   }
 
-  async update(id: string, changes: { title?: string; subject?: string; published?: boolean }): Promise<VideoLesson> {
+  async update(id: string, changes: VideoChanges): Promise<VideoLesson> {
     const lesson = this.get(id)
     if (changes.published && lesson.status !== 'ready') throw new RequestError(409, 'A video can be published when processing has finished.')
     Object.assign(lesson, changes)

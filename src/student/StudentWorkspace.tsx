@@ -8,19 +8,21 @@ import { listLessons } from '../api'
 import { listVideos } from '../videoApi'
 import VideoLessonPage from './VideoLessonPage'
 import Board from '../components/Board'
+import type { Account } from '../auth/accounts'
 import {
-  askQuestion, formatTime, isVideoLessonId, parseVoiceCommand,
+  askQuestion, formatTime, isVideoLessonId, parseVoiceCommand, sessionTime,
   type BoardSnapshot, type VideoLesson, type EvidenceReference, type Lesson, type SpeechSegment,
 } from '../core'
 import { normalize, previousStep } from '../core/matching'
 import LessonLibrary, { demoSubject, demoTitle, LanguageSwitch, type Language } from './LessonLibrary'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
+import { useStudyRecord } from './useStudyRecord'
 import './student.css'
 
 interface WorkspaceProps {
-  /** The signed-in student's first name, for greetings. */
-  studentName?: string
+  /** The signed-in account. The server lists only the lessons it may see. */
+  account: Account
   lessonId?: string
   onSelectLesson: (id?: string) => void
   language?: Language
@@ -34,6 +36,12 @@ function suggestionsFor(lesson: Lesson, tamil: boolean): string[] {
   if (lesson.id === 'demo-geometry') return tamil
     ? ['கர்ணம் எது?', 'செங்கோணம் எங்கே உள்ளது?']
     : ['Which side is the hypotenuse?', 'Where is the right angle?']
+  if (lesson.id === 'demo-fractions') return tamil
+    ? ['நான்கில் ஒரு பங்கு என்றால் என்ன?', 'பகுதி என்றால் என்ன?', 'விடை என்ன?']
+    : ['What does one quarter mean?', 'Why can we add them directly?', 'What is the answer?']
+  if (lesson.id === 'demo-matter') return tamil
+    ? ['திண்மம் என்றால் என்ன?', 'வாயு என்றால் என்ன?', 'பனிக்கட்டி எப்படி நீராகிறது?']
+    : ['What is a solid?', 'What is a gas?', 'How does ice become water?']
   const labels = lesson.bindings.filter((binding) => binding.status === 'confirmed').map((binding) =>
     lesson.snapshots.find((snapshot) => snapshot.id === binding.snapshotId)?.objects.find((object) => object.id === binding.objectId)?.label)
   return Array.from(new Set(labels)).filter((label): label is string => Boolean(label)).slice(0, 3)
@@ -54,12 +62,29 @@ const tamilBoards: Record<string, { title: string; description: string }> = {
   'geometry-diagram': { title: 'ABC முக்கோணம்', description: 'B-க்கு மேலே A உள்ளது. B-க்கு வலதுபுறம் C உள்ளது. AB பக்கத்தின் நீளம் மூன்று, BC பக்கத்தின் நீளம் நான்கு, AC பக்கத்தின் நீளம் ஐந்து.' },
   'geometry-angle': { title: 'B முனையில் செங்கோணம்', description: 'ABC முக்கோணத்தில் AB, BC ஆகிய பக்கங்கள் B முனையில் சந்திக்கின்றன. அங்கே குறிக்கப்பட்டுள்ள செங்கோணத்தின் அளவு தொண்ணூறு பாகை.' },
   'geometry-hypotenuse': { title: 'கர்ணத்தை அடையாளம் காணுதல்', description: 'செங்கோணத்திற்கு எதிரே உள்ள AC பக்கம் கர்ணம். அதன் நீளம் ஐந்து அலகுகள்.' },
+  'fractions-question': { title: 'இரண்டு பின்னங்களைக் கூட்டுதல்', description: 'நான்கில் ஒன்று கூட்டல் நான்கில் இரண்டு சமம் என்ன?' },
+  'fractions-denominator': { title: 'ஒரே பகுதி', description: 'இரண்டு பின்னங்களுக்கும் பகுதி நான்கு.' },
+  'fractions-answer': { title: 'தொகுதிகளைக் கூட்டுதல்', description: 'நான்கில் ஒன்று கூட்டல் நான்கில் இரண்டு சமம் நான்கில் மூன்று.' },
+  'matter-states': { title: 'பருப்பொருளின் மூன்று நிலைகள்', description: 'திண்மம்: பனிக்கட்டி, நிலையான வடிவம். திரவம்: நீர், ஓடும். வாயு: நீராவி, பரவும்.' },
+  'matter-heat': { title: 'வெப்பம் நிலையை மாற்றுகிறது', description: 'வெப்பத்தால் பனிக்கட்டி நீராகிறது, நீர் நீராவியாகிறது.' },
 }
 
 const tamilGeometryObjects: Record<string, { label: string; description: string }> = {
   'geo-triangle': { label: 'ABC முக்கோணம்', description: 'B-க்கு மேலே A உள்ளது. B-க்கு வலதுபுறம் C உள்ளது. AB செங்குத்தாகவும் BC கிடைமட்டமாகவும் உள்ளன.' },
   'geo-right-angle': { label: 'B முனையில் செங்கோணம்', description: 'AB, BC ஆகிய பக்கங்கள் B முனையில் தொண்ணூறு பாகைக் கோணத்தில் சந்திக்கின்றன.' },
   'geo-hypotenuse': { label: 'கர்ணம் AC', description: 'AC பக்கம் B முனையில் உள்ள செங்கோணத்திற்கு எதிரே உள்ளது. அதன் நீளம் ஐந்து அலகுகள்.' },
+  'frac-same': { label: 'ஒரே பகுதி: 4', description: 'இரண்டு பின்னங்களுக்கும் பகுதி 4.' },
+  'matter-solid': { label: 'திண்மம்', description: 'திண்மத்திற்கு நிலையான வடிவம் உண்டு.' },
+  'matter-liquid': { label: 'திரவம்', description: 'திரவம் ஓடும், கொள்கலனின் வடிவத்தைப் பெறும்.' },
+  'matter-gas': { label: 'வாயு', description: 'வாயு கிடைக்கும் இடம் முழுவதும் பரவும்.' },
+  'matter-ice': { label: 'பனிக்கட்டி', description: 'பனிக்கட்டி' },
+  'matter-water': { label: 'நீர்', description: 'நீர்' },
+  'matter-steam': { label: 'நீராவி', description: 'நீராவி' },
+  'matter-shape': { label: 'நிலையான வடிவம்', description: 'நிலையான வடிவம்' },
+  'matter-flows': { label: 'ஓடும்', description: 'ஓடும்' },
+  'matter-spreads': { label: 'பரவும்', description: 'பரவும்' },
+  'matter-heat-melt': { label: 'வெப்பம்', description: 'வெப்பம் பனிக்கட்டியை நீராக்குகிறது.' },
+  'matter-heat-boil': { label: 'வெப்பம்', description: 'வெப்பம் நீரை நீராவியாக்குகிறது.' },
 }
 
 function segmentsOn(lesson: Lesson, index: number): SpeechSegment[] {
@@ -78,9 +103,11 @@ const languageConfirmation: Record<Language, SpeechPart> = {
   ta: { text: 'இனி தமிழில் பேசலாம். உங்கள் கேள்வியைக் கேளுங்கள்.', language: 'ta' },
 }
 
-function LessonReader({ lesson, language, onLanguage, onReturn }: {
+function LessonReader({ lesson, language, recordActivity, onLanguage, onReturn }: {
   lesson: Lesson
   language: Language
+  /** Students' study time, progress and questions are reported to the school. */
+  recordActivity: boolean
   onLanguage: (language: Language) => void
   onReturn: () => void
 }) {
@@ -127,6 +154,15 @@ function LessonReader({ lesson, language, onLanguage, onReturn }: {
   const responseText = answerMissing ? missingMessage : explanation
   const title = demoTitle(lesson, tamil)
   const phrase = (en: string, ta: string): SpeechPart => ({ text: tamil ? ta : en, language })
+  const record = useStudyRecord(lesson.id, recordActivity)
+
+  useEffect(() => {
+    // Progress is the share of board steps reached. Time counts while the page is visible.
+    const reached = Math.round(sessionTime(lesson) * (step + 1) / Math.max(1, lesson.snapshots.length))
+    record.progress(0, reached)
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') record.progress(1000, reached) }, 1000)
+    return () => window.clearInterval(timer)
+  }, [lesson, step, record])
 
   const conversation = useConversation({
     voice,
@@ -318,6 +354,7 @@ function LessonReader({ lesson, language, onLanguage, onReturn }: {
     if (!text) return
     resetPlayback()
     const evidence = askQuestion(lesson, { text, language, snapshotId: snapshot?.id })
+    record.asked(text)
     const answered = evidence && lesson.segments.find((item) => item.id === evidence.segmentId)
     let spoken: SpeechPart[]
     if (evidence && answered) {
@@ -493,7 +530,7 @@ function LessonReader({ lesson, language, onLanguage, onReturn }: {
   )
 }
 
-export default function StudentWorkspace({ studentName, lessonId, onSelectLesson, language: sharedLanguage, onLanguageChange }: WorkspaceProps) {
+export default function StudentWorkspace({ account, lessonId, onSelectLesson, language: sharedLanguage, onLanguageChange }: WorkspaceProps) {
   const [lessons, setLessons] = useState<Lesson[]>([])
   const [videos, setVideos] = useState<VideoLesson[]>([])
   const [error, setError] = useState(false)
@@ -522,11 +559,12 @@ export default function StudentWorkspace({ studentName, lessonId, onSelectLesson
 
   if (loading) return <div className="sw-empty sw-loading" role="status"><LoaderCircle size={23} />{language === 'ta' ? 'பாடங்கள் ஏற்றப்படுகின்றன…' : 'Loading lessons…'}</div>
   if (error) return <div className="sw-empty" role="alert"><BookOpen size={28} /><h2>{language === 'ta' ? 'பாடங்களை ஏற்ற முடியவில்லை' : 'Could not load the lessons'}</h2><button className="sw-read" type="button" onClick={() => setRetry((value) => value + 1)}><RotateCcw size={15}/>{language === 'ta' ? 'மீண்டும் முயற்சி' : 'Try again'}</button></div>
-  if (!lessonId) return <LessonLibrary studentName={studentName} lessons={lessons} videos={videos.filter((video) => video.published)} language={language} onLanguage={setLanguage} onSelectLesson={onSelectLesson} />
+  const recordActivity = account.role === 'student'
+  if (!lessonId) return <LessonLibrary account={account} lessons={lessons} videos={videos.filter((video) => video.published)} language={language} onLanguage={setLanguage} onSelectLesson={onSelectLesson} />
   // A ready video opens by link before it is published, so a teacher can preview it.
   const classVideo = isVideoLessonId(lessonId) ? videos.find((item) => item.id === lessonId) : undefined
-  if (classVideo) return <VideoLessonPage key={classVideo.id} lesson={classVideo} language={language} onLanguage={setLanguage} onReturn={() => onSelectLesson()} />
+  if (classVideo) return <VideoLessonPage key={classVideo.id} lesson={classVideo} language={language} recordActivity={recordActivity} onLanguage={setLanguage} onReturn={() => onSelectLesson()} />
   const lesson = lessons.find((item) => item.id === lessonId)
   if (!lesson) return <div className="sw-empty"><BookOpen size={28} /><h2>{language === 'ta' ? 'பாடம் கிடைக்கவில்லை' : 'Lesson unavailable'}</h2><p>{language === 'ta' ? 'இந்தப் பாடம் நீக்கப்பட்டிருக்கலாம் அல்லது இன்னும் வெளியிடப்படவில்லை.' : 'This lesson may have been deleted or is awaiting publication.'}</p><button type="button" className="sw-read" onClick={() => onSelectLesson()}><ArrowLeft size={15} />{language === 'ta' ? 'பாட நூலகம்' : 'Return to library'}</button></div>
-  return <LessonReader key={lesson.id} lesson={lesson} language={language} onLanguage={setLanguage} onReturn={() => onSelectLesson()} />
+  return <LessonReader key={lesson.id} lesson={lesson} language={language} recordActivity={recordActivity} onLanguage={setLanguage} onReturn={() => onSelectLesson()} />
 }

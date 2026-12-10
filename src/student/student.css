@@ -203,3 +203,14 @@ html[data-contrast="high"] .sw-mic[aria-pressed="true"] { color: var(--sw-ink); 
 }
 html[data-contrast="high"] .sw-talk-button { background: var(--sw-ink); }
 html[data-contrast="high"] .sw-talk-button[aria-pressed="true"] { background: #6e1f18; }
+
+/* Subject and class filters in the lesson library. */
+.sw-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 0 1rem; }
+.sw-subjects { display: flex; flex-wrap: wrap; gap: 8px; }
+.sw-subjects button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 8px 6px 14px; border: 1px solid var(--sw-line); border-radius: 999px; background: var(--sw-paper); color: var(--sw-ink, inherit); font-size: .9rem; font-weight: 650; }
+.sw-subjects button:hover { border-color: var(--sw-teal); }
+.sw-subjects button[aria-pressed="true"] { background: var(--sw-teal); border-color: var(--sw-teal); color: #fff; }
+.sw-subjects button[aria-pressed="true"] .sw-count { background: rgba(255, 255, 255, .2); color: #fff; }
+.sw-grade-filter { display: inline-flex; align-items: center; gap: 8px; font-size: .86rem; font-weight: 650; color: var(--sw-muted); }
+.sw-grade-filter select { min-height: 40px; border: 1px solid var(--sw-line); border-radius: 8px; background: var(--sw-paper); padding: 0 10px; font: inherit; color: inherit; }
+html[data-contrast="high"] .sw-subjects button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }

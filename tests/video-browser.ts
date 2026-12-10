@@ -60,7 +60,8 @@ const browser = await chromium.launch()
 const errors: string[] = []
 try {
   const context = await browser.newContext()
-  await context.addInitScript({ content: `try { localStorage.setItem('kuralvizhi.session', JSON.stringify({ accountId: 'teacher-kavitha' })) } catch {}` })
+  const signedIn = await context.request.post(base + 'api/session', { data: { accountId: 'teacher-kavitha' } })
+  if (!signedIn.ok()) throw new Error('Could not sign in: HTTP ' + signedIn.status())
   // Scripted speech: each time the microphone opens, the next queued utterance is "heard".
   // Plain text keeps the TypeScript loader from adding helpers that do not exist in the page.
   await context.addInitScript({
@@ -100,6 +101,8 @@ try {
   await page.goto(base + '#/upload')
   await page.getByText('AI tutor is on (Stand-in tutor · scripted).', { exact: false }).waitFor()
   await page.locator('.vu-drop input[type=file]').setInputFiles(clip)
+  if (!(await page.getByRole('button', { name: 'Upload and prepare' }).isDisabled())) throw new Error('A video needs a class first')
+  await page.locator('.vu-form').getByRole('combobox', { name: /^Class/ }).selectOption('9')
   await page.getByRole('button', { name: 'Upload and prepare' }).click()
   const item = page.locator('.vu-item').filter({ hasText: 'Solving 3x + 7 = 22' })
   await item.getByText('Ready', { exact: true }).waitFor()

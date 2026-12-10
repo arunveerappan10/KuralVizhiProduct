@@ -24,12 +24,12 @@ async function highlightedObject(page) {
 
 async function checkMobileHome(page) {
   await page.goto(base.href)
-  await page.getByRole('link', { name: 'KuralVizhi AI overview', exact: true }).waitFor()
+  await page.getByRole('link', { name: 'KuralVizhi AI home', exact: true }).waitFor()
   await page.evaluate(() => document.fonts.ready)
-  const bounds = await page.locator('.hero').evaluate(hero => {
+  const bounds = await page.locator('.home-hero').evaluate(hero => {
     const illustration = hero.querySelector('.chalk-diagram')
     const quotation = Array.from(illustration.querySelectorAll('text')).find(el => el.textContent.includes('this angle'))
-    const brand = document.querySelector('.mobile-brand')
+    const brand = document.querySelector('.home-logo')
     const edges = el => {
       const { top, right, bottom, left, width, height } = el.getBoundingClientRect()
       return { top, right, bottom, left, width, height }
@@ -47,12 +47,18 @@ async function checkMobileHome(page) {
   inside(bounds.brand, bounds.viewport, 'Mobile product branding')
   inside(bounds.illustration, bounds.hero, 'Mobile hero illustration')
   inside(bounds.callout, bounds.hero, 'Spoken-reference callout')
-  console.log('PASS · mobile home displays the brand, complete lesson diagram and its spoken-reference callout')
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'The home page fits a phone screen')
+  // A signed-in student goes from the home page straight to their own lessons.
+  await page.getByRole('button', { name: 'My workspace', exact: true }).click()
+  await page.getByRole('heading', { name: 'My lessons', exact: true }).waitFor()
+  console.log('PASS · mobile home displays the brand, complete lesson diagram and its spoken-reference callout, and leads to the student’s lessons')
 }
 
 async function checkLibraryAndAlgebra(page) {
-  await page.getByRole('link', { name: 'Student Workspace', exact: true }).click()
-  await page.getByRole('heading', { name: 'Lesson library', exact: true }).waitFor()
+  await page.getByRole('link', { name: 'My lessons', exact: true }).click()
+  await page.getByRole('heading', { name: 'My lessons', exact: true }).waitFor()
+  await page.getByText('Hello, Karthik · Class 9 A').waitFor()
+  assert.equal(await page.locator('.sw-lesson-card').count(), 2, 'A Class 9 student sees the two Class 9 lessons')
   await page.getByRole('searchbox', { name: 'Search lessons' }).fill('Triangles')
   await demoCard(page, 'Right-Angled Triangles').waitFor()
   assert.equal(await demoCard(page, 'Linear Equations').count(), 0)
@@ -201,7 +207,7 @@ async function checkVoiceLibrary() {
   await hasSpoken('The referenced board object is Right angle at B.')
   assert.equal(await highlightedObject(page), 'Right angle at B')
   await hasSpoken('Okay, I have stopped listening.')
-  await page.getByRole('heading', { name: 'Lesson library', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'My lessons', exact: true }).waitFor()
   assert.match(page.url(), /#\/library$/)
   await studentButton(page, 'Open a lesson by voice').waitFor()
   console.log('PASS · a spoken lesson name opens the lesson, the conversation continues there and returns to the library')

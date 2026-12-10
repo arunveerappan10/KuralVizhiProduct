@@ -5,6 +5,7 @@ import {
   type Language, type TutorReply, type TutorTurn, type VideoLesson,
 } from '../core'
 import { askVideo, frameUrl, videoUrl } from '../videoApi'
+import { useStudyRecord } from './useStudyRecord'
 import { LanguageSwitch } from './LessonLibrary'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
@@ -24,9 +25,11 @@ const sourceLabels = {
 }
 
 /** A class video with a voice tutor. Pausing the video is how a student raises a hand. */
-export default function VideoLessonPage({ lesson, language, onLanguage, onReturn }: {
+export default function VideoLessonPage({ lesson, language, recordActivity = false, onLanguage, onReturn }: {
   lesson: VideoLesson
   language: Language
+  /** Students' watching time, progress and questions are reported to the school. */
+  recordActivity?: boolean
   onLanguage: (language: Language) => void
   onReturn: () => void
 }) {
@@ -44,6 +47,8 @@ export default function VideoLessonPage({ lesson, language, onLanguage, onReturn
   const [second, setSecond] = useState(0)
   const nextTurn = useRef(0)
   const lastMoment = useRef<number | null>(null)
+  const record = useStudyRecord(lesson.id, recordActivity)
+  const watchedUpTo = useRef<number | null>(null)
   const clipEnd = useRef<number | null>(null)
   const quietPause = useRef(false)
   const notes = lesson.notes
@@ -128,6 +133,7 @@ export default function VideoLessonPage({ lesson, language, onLanguage, onReturn
     }
     const history: TutorTurn[] = turns.slice(-12).map((turn) => ({ role: turn.role, text: turn.reply?.speech ?? turn.text }))
     addTurn({ role: 'student', text: shown })
+    record.asked(question)
     setThinking(true)
     conversation.say([phrase('Let me check.', 'ஒரு நிமிடம், பார்க்கிறேன்.')])
     try {
@@ -210,6 +216,10 @@ export default function VideoLessonPage({ lesson, language, onLanguage, onReturn
     const element = video.current
     if (!element) return
     const now = element.currentTime
+    // Count only time spent playing. A jump of more than two seconds is a seek, not watching.
+    const previous = watchedUpTo.current
+    if (!element.paused && previous !== null && now > previous && now - previous < 2) record.progress((now - previous) * 1000, now * 1000)
+    watchedUpTo.current = element.paused ? null : now
     if (Math.floor(now) !== second) setSecond(Math.floor(now))
     if (clipEnd.current !== null && now * 1000 >= clipEnd.current) {
       clipEnd.current = null

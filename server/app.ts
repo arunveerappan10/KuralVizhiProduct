@@ -1,7 +1,11 @@
 import express, { type ErrorRequestHandler } from 'express'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { canEdit, canFile, canView, subjectOf } from '../src/auth/access'
+import { ActivityStore } from './activity'
 import { identifier, lessonSchema } from './schema'
+import { schoolRoutes } from './school'
+import { Sessions, sessionRoutes, sessionSecret, signedIn, signedInAs } from './session'
 import { LessonStore, RequestError, lessonByteLimit } from './store'
 import { videoRoutes } from './video/routes'
 import { VideoStore } from './video/store'
@@ -15,10 +19,16 @@ export interface AppOptions {
   transcriber?: Transcriber
   /** Null turns the AI tutor off. By default the environment chooses Claude, Gemini or a local Ollama model. */
   tutor?: Tutor | null
+  /** Signs session cookies. By default SESSION_SECRET, or a random secret saved in the data directory. */
+  sessionSecret?: string
+  /** Sample viewing history for the demonstration lessons, on by default. */
+  sampleActivity?: boolean
 }
 
 export async function createApp(dataDirectory: string, staticDirectory?: string, options: AppOptions = {}) {
   const store = await LessonStore.open(dataDirectory)
+  const sessions = new Sessions(await sessionSecret(dataDirectory, options.sessionSecret ?? process.env.SESSION_SECRET))
+  const activity = await ActivityStore.open(dataDirectory, { samples: options.sampleActivity })
   const videos = options.videos === false ? null : await VideoStore.open(path.join(dataDirectory, 'videos'), {
     transcriber: options.transcriber ?? whisperTranscriber(path.join(dataDirectory, 'models')),
     tutor: options.tutor !== undefined ? options.tutor : chooseTutor(),
@@ -43,9 +53,19 @@ export async function createApp(dataDirectory: string, staticDirectory?: string,
     }
     next()
   })
+  api.use((request, response, next) => {
+    response.locals.account = sessions.read(request)
+    next()
+  })
   api.get('/health', (_request, response) => { response.json({ status: 'ok' }) })
-  api.get('/lessons', (_request, response) => { response.json(store.list()) })
+  api.use(sessionRoutes(sessions))
+  // Teachers see their own subjects, students see their class's published lessons, and the principal sees all.
+  api.get('/lessons', (_request, response) => {
+    const account = signedIn(response)
+    response.json(store.list().filter((lesson) => canView(account, lesson)))
+  })
   api.put('/lessons/:id', express.json({ limit: lessonByteLimit, inflate: false }), async (request, response) => {
+    const account = signedInAs(response, 'teacher')
     if (!request.is('application/json')) throw new RequestError(415, 'Send the lesson as application/json.')
     const result = lessonSchema.safeParse(request.body)
     if (!result.success) {
@@ -53,15 +73,24 @@ export async function createApp(dataDirectory: string, staticDirectory?: string,
       throw new RequestError(400, 'Invalid lesson' + (issue.path.length ? ' (' + issue.path.join('.') + ')' : '') + '. ' + issue.message)
     }
     if (result.data.id !== request.params.id) throw new RequestError(400, 'Lesson identifiers must match.')
-    const saved = await store.save(result.data)
+    const existing = store.find(result.data.id)
+    if (existing && !canEdit(account, existing)) throw new RequestError(403, 'This lesson belongs to a subject you do not teach.')
+    if (!canFile(account, subjectOf(result.data), result.data.grade))
+      throw new RequestError(403, 'Choose one of your own subjects and classes for this lesson.')
+    // The server records who created a lesson. A lesson saved before accounts existed goes to its next editor.
+    const saved = await store.save({ ...result.data, teacherId: existing?.teacherId ?? account.id })
     response.status(saved.revision === 1 ? 201 : 200).json(saved)
   })
   api.delete('/lessons/:id', async (request, response) => {
+    const account = signedInAs(response, 'teacher')
     if (!identifier.safeParse(request.params.id).success) throw new RequestError(400, 'Invalid lesson identifier.')
+    const existing = store.find(request.params.id)
+    if (existing && !canEdit(account, existing)) throw new RequestError(403, 'This lesson belongs to a subject you do not teach.')
     await store.delete(request.params.id)
     response.sendStatus(204)
   })
   if (videos) api.use(videoRoutes(videos))
+  api.use(schoolRoutes({ lessons: store, videos, activity }))
   api.use((_request, response) => { response.status(404).json({ error: 'API route could not be found.' }) })
   app.use('/api', api)
   if (staticDirectory) {

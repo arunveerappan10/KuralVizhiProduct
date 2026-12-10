@@ -17,7 +17,8 @@
     "test:video-browser": "tsx tests/video-browser.ts",
     "prepare:speech": "tsx scripts/prepare-speech.ts",
     "test:board-speech-browser": "node tests/board-speech-browser.mjs",
-    "test:login-browser": "node tests/login-browser.mjs"
+    "test:login-browser": "node tests/login-browser.mjs",
+    "test:school-browser": "node tests/school-browser.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.19.0",

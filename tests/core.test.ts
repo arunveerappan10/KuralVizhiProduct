@@ -98,9 +98,11 @@ test('spoken previous-step references use the prior board with its original labe
   assert.equal(binding.status, 'confirmed')
 })
 
-test('both fictional demos contain reproducible confirmed bindings from real pointer events', () => {
+test('all four fictional demos contain reproducible confirmed bindings from real pointer events', () => {
   const lessons = createDemoLessons()
-  assert.equal(lessons.length, 2)
+  assert.deepEqual(lessons.map(lesson => [lesson.id, lesson.subjectId, lesson.grade]), [
+    ['demo-linear', 'mathematics', 9], ['demo-geometry', 'mathematics', 9], ['demo-fractions', 'mathematics', 5], ['demo-matter', 'science', 5],
+  ])
   assert.deepEqual(lessons, createDemoLessons())
   for (const lesson of lessons) {
     assert.ok(lesson.published && lesson.isDemo)
@@ -108,6 +110,20 @@ test('both fictional demos contain reproducible confirmed bindings from real poi
     assert.equal(lesson.pointerEvents.length, lesson.segments.length)
     for (const segment of lesson.segments) assert.ok(segment.translationTa)
   }
+})
+
+test('the Class 5 samples answer questions in English and Tamil from confirmed board evidence', () => {
+  const lessons = createDemoLessons()
+  const fractions = lessons.find(lesson => lesson.id === 'demo-fractions')!
+  const matter = lessons.find(lesson => lesson.id === 'demo-matter')!
+  for (const [lesson, text, language, objectId] of [
+    [fractions, 'What does one quarter mean?', 'en', 'frac-quarter'],
+    [fractions, 'பகுதி என்றால் என்ன?', 'ta', 'frac-same'],
+    [fractions, 'How do we add fractions?', 'en', 'frac-answer'],
+    [matter, 'What is a solid?', 'en', 'matter-solid'],
+    [matter, 'வாயு என்றால் என்ன?', 'ta', 'matter-gas'],
+    [matter, 'What does heat do?', 'en', 'matter-heat-melt'],
+  ] as const) assert.equal(askQuestion(lesson, { text, language })?.objectId, objectId, text)
 })
 
 test('linear questions restore specific historical evidence including the moved number', () => {

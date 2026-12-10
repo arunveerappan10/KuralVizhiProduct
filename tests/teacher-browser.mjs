@@ -31,10 +31,8 @@ const records = page.locator('.ts-records')
 let savedId
 
 async function enterStudio() {
-  await page.goto(base.href)
-  const link = page.locator('a[href*="teacher"]').first()
-  if (await link.count()) await link.click()
-  else await button(/(?:Teacher Studio|Teacher mode|Open studio)/i, false).first().click()
+  await page.goto(new URL('/#/upload', base).href)
+  await page.getByRole('link', { name: 'Teacher Studio', exact: true }).click()
   await page.getByRole('heading', { name: 'Teacher Studio', exact: true }).waitFor()
 }
 
@@ -53,7 +51,8 @@ try {
   await enterStudio()
   await button('New lesson').click()
   await dialog.getByLabel('Lesson title').fill(title)
-  await dialog.getByLabel('Subject').fill('Algebra')
+  await dialog.getByLabel('Class').selectOption('9')
+  assert.equal(await dialog.getByLabel('Subject').inputValue(), 'mathematics', 'A teacher of one subject has it chosen already')
   await dialog.getByRole('button', { name: 'Create lesson', exact: true }).click()
   await page.getByRole('heading', { name: title, exact: true }).waitFor()
   await saved()

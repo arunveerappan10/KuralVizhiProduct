@@ -1,11 +1,15 @@
-import express from 'express'
+import express, { type Response } from 'express'
 import { z } from 'zod'
+import { subjectIds, subjectName } from '../../src/core'
+import { canEdit, canFile, canView, subjectOf } from '../../src/auth/access'
+import { signedIn, signedInAs } from '../session'
 import { RequestError } from '../store'
 import { whisperModel } from './transcribe'
 import { acceptedMediaTypes, type VideoStore } from './store'
 
 const language = z.enum(['en', 'ta'])
 const text = (max: number) => z.string().max(max).transform((value) => value.trim())
+const grade = z.number().int().min(1).max(12)
 
 const askSchema = z.object({
   question: z.string().min(1).max(1000).refine((value) => Boolean(value.trim()), 'Ask a question.'),
@@ -16,9 +20,17 @@ const askSchema = z.object({
 
 const updateSchema = z.object({
   title: text(120).optional(),
-  subject: text(80).optional(),
+  subjectId: z.enum(subjectIds).optional(),
+  grade: grade.optional(),
   published: z.boolean().optional(),
 }).strict()
+
+const uploadSchema = z.object({
+  title: text(120).default(''),
+  subjectId: z.enum(subjectIds).optional(),
+  grade: z.coerce.number().pipe(grade).optional(),
+  language: language.default('en'),
+})
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body)
@@ -29,38 +41,69 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 /** Class-video routes under /api. Media files are served with range support so the player can seek. */
 export function videoRoutes(store: VideoStore) {
   const router = express.Router()
+
+  /** A video the signed-in account may see. Others get the same answer as a missing video. */
+  function visible(response: Response, id: string) {
+    const account = signedIn(response)
+    const lesson = store.get(id)
+    if (!canView(account, lesson)) throw new RequestError(404, 'Class video could not be found.')
+    return { account, lesson }
+  }
+
+  function editable(response: Response, id: string) {
+    const found = visible(response, id)
+    if (!canEdit(found.account, found.lesson)) throw new RequestError(403, 'Only a teacher of this subject can change this video.')
+    return found
+  }
+
   router.get('/tutor', (_request, response) => {
     const tutor = store.tutorInfo()
     response.json({ ai: Boolean(tutor), provider: tutor?.provider ?? null, model: tutor?.model ?? null, speech: whisperModel() })
   })
-  router.get('/videos', (_request, response) => { response.json(store.list()) })
+  router.get('/videos', (_request, response) => {
+    const account = signedIn(response)
+    response.json(store.list().filter((lesson) => canView(account, lesson)))
+  })
   router.post('/videos', async (request, response) => {
+    const account = signedInAs(response, 'teacher')
     const mime = (request.get('content-type') || '').split(';')[0].trim().toLowerCase()
     if (!acceptedMediaTypes.includes(mime)) throw new RequestError(415, 'Upload an MP4, WebM, MOV or MKV video, or an audio recording.')
-    const query = parse(z.object({ title: text(120).default(''), subject: text(80).default(''), language: language.default('en') }), request.query)
-    const lesson = await store.create(request, { ...query, mime })
+    const query = parse(uploadSchema, request.query)
+    if (!canFile(account, query.subjectId, query.grade)) throw new RequestError(403, 'Choose one of your own subjects and classes for this video.')
+    const lesson = await store.create(request, {
+      ...query, subject: query.subjectId ? subjectName(query.subjectId) : '', teacherId: account.id, mime,
+    })
     response.status(202).json(lesson)
   })
-  router.get('/videos/:id', (request, response) => { response.json(store.get(request.params.id)) })
+  router.get('/videos/:id', (request, response) => { response.json(visible(response, request.params.id).lesson) })
   router.patch('/videos/:id', express.json({ limit: '16kb' }), async (request, response) => {
-    response.json(await store.update(request.params.id, parse(updateSchema, request.body)))
+    const { account, lesson } = editable(response, request.params.id)
+    const changes = parse(updateSchema, request.body)
+    if (!canFile(account, changes.subjectId ?? subjectOf(lesson), changes.grade ?? lesson.grade))
+      throw new RequestError(403, 'Choose one of your own subjects and classes for this video.')
+    response.json(await store.update(lesson.id, { ...changes, ...(changes.subjectId ? { subject: subjectName(changes.subjectId) } : {}) }))
   })
   router.delete('/videos/:id', async (request, response) => {
-    await store.delete(request.params.id)
+    await store.delete(editable(response, request.params.id).lesson.id)
     response.sendStatus(204)
   })
-  router.post('/videos/:id/retry', (request, response) => { response.status(202).json(store.retry(request.params.id)) })
+  router.post('/videos/:id/retry', (request, response) => {
+    response.status(202).json(store.retry(editable(response, request.params.id).lesson.id))
+  })
   router.post('/videos/:id/ask', express.json({ limit: '128kb' }), async (request, response) => {
-    response.json(await store.answer(request.params.id, parse(askSchema, request.body)))
+    const { lesson } = visible(response, request.params.id)
+    response.json(await store.answer(lesson.id, parse(askSchema, request.body)))
   })
   router.get('/videos/:id/media', (request, response, next) => {
+    const { lesson } = visible(response, request.params.id)
     response.set('Cache-Control', 'private, max-age=3600')
-    response.sendFile(store.mediaFile(request.params.id), (error) => { if (error && !response.headersSent) next(error) })
+    response.sendFile(store.mediaFile(lesson.id), (error) => { if (error && !response.headersSent) next(error) })
   })
   router.get('/videos/:id/frames/:frame', (request, response, next) => {
+    const { lesson } = visible(response, request.params.id)
     const frame = request.params.frame.replace(/\.jpg$/, '')
     response.set('Cache-Control', 'private, max-age=3600')
-    response.sendFile(store.frameFile(request.params.id, frame), (error) => { if (error && !response.headersSent) next(error) })
+    response.sendFile(store.frameFile(lesson.id, frame), (error) => { if (error && !response.headersSent) next(error) })
   })
   return router
 }

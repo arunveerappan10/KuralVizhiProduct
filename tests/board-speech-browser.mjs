@@ -48,7 +48,7 @@ try {
   await page.getByRole('heading', { name: 'Teacher Studio', exact: true }).waitFor()
   await button('New lesson').click()
   await dialog.getByLabel('Lesson title').fill(title)
-  await dialog.getByLabel('Subject').fill('Mathematics')
+  await dialog.getByLabel('Class').selectOption('5')
   await dialog.getByRole('button', { name: 'Create lesson', exact: true }).click()
   await page.getByRole('heading', { name: title, exact: true }).waitFor()
 

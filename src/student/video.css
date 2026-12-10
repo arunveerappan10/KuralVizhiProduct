@@ -96,7 +96,7 @@
 .vu-ai.vu-ai-on { background: color-mix(in srgb, var(--sw-teal) 9%, var(--sw-paper)); color: var(--sw-teal); }
 .vu-ai svg { flex-shrink: 0; margin-top: 2px; }
 .vu-list { display: grid; gap: 1rem; }
-.vu-list > h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; }
+.vu-list > h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; font-weight: 680; }
 .vu-item { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1rem; border: 1px solid var(--sw-line); background: var(--sw-paper); border-radius: 14px; padding: .9rem; }
 .vu-thumb { width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; object-fit: cover; background: #0d1a17; display: grid; place-items: center; color: #9fb7ae; }
 .vu-item h3 { margin: 0 0 .25rem; font-size: 1.05rem; font-weight: 650; overflow-wrap: anywhere; }
@@ -129,3 +129,10 @@
 }
 html[data-contrast="high"] .vl-source, html[data-contrast="high"] .vu-ai { border: 1px solid currentColor; }
 .vu-drop:focus-within { outline: 3px solid var(--sw-teal); outline-offset: 3px; }
+
+/* The class and subject of each uploaded video. */
+.vu-filing { display: flex; flex-wrap: wrap; gap: .5rem .8rem; margin: 0 0 .6rem; }
+.vu-filing label { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 650; color: var(--sw-muted); }
+.vu-filing select { border: 1px solid var(--sw-line); border-radius: 8px; padding: .35rem .5rem; font: inherit; font-size: .85rem; color: var(--sw-ink); background: var(--sw-paper); }
+.vu-reach { display: flex; align-items: center; gap: 7px; margin: 0 0 .6rem; font-size: .85rem; color: var(--sw-teal); font-weight: 650; }
+.vu-item > div > .vu-ai { margin-bottom: .6rem; }

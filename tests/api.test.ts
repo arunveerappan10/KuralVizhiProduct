@@ -38,13 +38,21 @@ async function stopServer(server: Server) {
   }
 }
 
-async function service(t: TestContext, directory: string) {
-  const server = createServer(await createApp(directory))
+/** A server with a signed-in session. Lessons need an account, and saving them needs a teacher of their subject. */
+async function service(t: TestContext, directory: string, accountId = 'teacher-kavitha') {
+  const server = createServer(await createApp(directory, undefined, { videos: false, sampleActivity: false }))
   const url = 'http://127.0.0.1:' + await listen(server) + '/api'
   t.after(() => stopServer(server))
+  const signedIn = await fetch(url + '/session', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId }),
+  })
+  assert.equal(signedIn.status, 200)
+  const cookie = signedIn.headers.get('set-cookie')!.split(';')[0]
+  const call = (path: string, init: RequestInit = {}) =>
+    fetch(url + path, { ...init, headers: { cookie, ...(init.headers as Record<string, string> | undefined) } })
   return {
-    url, stop: () => stopServer(server),
-    put: <T extends { id: string }>(body: T, extra: Record<string, string> = {}) => fetch(url + '/lessons/' + body.id, {
+    url, call, stop: () => stopServer(server),
+    put: <T extends { id: string }>(body: T, extra: Record<string, string> = {}) => call('/lessons/' + body.id, {
       method: 'PUT', headers: { 'Content-Type': 'application/json', ...extra }, body: JSON.stringify(body),
     }),
   }
@@ -108,14 +116,17 @@ test('publish a lesson, restart the server, restore its historical evidence and 
   assert.equal((await first.put(rewritten)).status, 409)
   await first.stop()
   const next = await service(t, directory)
-  const lessons = await (await fetch(next.url + '/lessons')).json()
-  assert.equal(lessons.filter((l: { isDemo: boolean }) => l.isDemo).length, 2)
+  const lessons = await (await next.call('/lessons')).json()
+  // A mathematics teacher sees the three mathematics samples, and not the science one.
+  assert.deepEqual(lessons.filter((l: { isDemo: boolean }) => l.isDemo).map((l: { id: string }) => l.id), ['demo-linear', 'demo-geometry', 'demo-fractions'])
   assert.deepEqual(lessons.find((l: { id: string }) => l.id === saved.id), saved)
   assert.equal(saved.bindings[0].objectId, 'five')
+  assert.equal(saved.teacherId, 'teacher-kavitha', 'The server records who created the lesson')
   assert.equal(saved.snapshots[1].objects[0].label, '5')
-  assert.equal((await fetch(next.url + '/lessons/' + saved.id, { method: 'DELETE' })).status, 204)
+  assert.equal((await next.call('/lessons/' + saved.id, { method: 'DELETE' })).status, 204)
   assert.equal((await next.put(saved)).status, 409)
-  assert.deepEqual(await readdir(directory), [])
+  // Only the session secret remains.
+  assert.deepEqual(await readdir(directory), ['session-secret'])
 })
 
 test('concurrent edits to one revision produce one winner and an explicit conflict', async t => {
@@ -181,7 +192,7 @@ test('older lessons can add timestamped baseline and progressive board photograp
   assert.equal(updated.status, 200)
   await first.stop()
   const next = await service(t, directory)
-  const library = await (await fetch(next.url + '/lessons')).json()
+  const library = await (await next.call('/lessons')).json()
   const lesson = library.find((entry: { id: string }) => entry.id === old.id)
   assert.deepEqual(lesson.mediaFrames, mediaFrames)
   assert.equal(sessionTime(lesson), 4000)
@@ -215,8 +226,8 @@ test('demonstration fixtures are read-only and API misses return JSON', async t 
   const [demo] = createDemoLessons()
   assert.equal((await api.put(demo)).status, 403)
   assert.equal((await api.put({ ...demo, isDemo: false })).status, 403)
-  assert.equal((await fetch(api.url + '/lessons/' + demo.id, { method: 'DELETE' })).status, 403)
-  const missing = await fetch(api.url + '/missing')
+  assert.equal((await api.call('/lessons/' + demo.id, { method: 'DELETE' })).status, 403)
+  const missing = await api.call('/missing')
   assert.equal(missing.status, 404)
   assert.ok((await missing.json()).error)
 })

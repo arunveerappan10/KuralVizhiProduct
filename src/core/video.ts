@@ -1,5 +1,6 @@
 import { normalize } from './matching.ts'
 import type { Language } from './models'
+import type { SubjectId } from './school.ts'
 
 /** All times are milliseconds from the start of the class video. */
 export interface VideoFrame {
@@ -49,6 +50,12 @@ export interface VideoLesson {
   id: string
   title: string
   subject: string
+  /** The school subject. Lessons saved before subjects were chosen from a list have only the subject text. */
+  subjectId?: SubjectId
+  /** The class (standard) the lesson is for. Students see published lessons for their own class. */
+  grade?: number
+  /** The teacher who created the lesson. */
+  teacherId?: string
   /** The language the teacher speaks in the video. */
   language: Language
   createdAt: string

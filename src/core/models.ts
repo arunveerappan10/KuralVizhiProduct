@@ -1,3 +1,5 @@
+import type { SubjectId } from './school.ts'
+
 export type Language = 'en' | 'ta'
 export type BoardObjectType =
   | 'text' | 'equation' | 'number' | 'angle' | 'line' | 'rectangle' | 'ellipse' | 'triangle'
@@ -83,6 +85,12 @@ export interface Lesson {
   id: string
   title: string
   subject: string
+  /** The school subject. Lessons saved before subjects were chosen from a list have only the subject text. */
+  subjectId?: SubjectId
+  /** The class (standard) the lesson is for. Students see published lessons for their own class. */
+  grade?: number
+  /** The teacher who created the lesson. */
+  teacherId?: string
   language: Language
   published: boolean
   isDemo: boolean

@@ -1,14 +1,22 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, AudioLines, GraduationCap, Languages, PlayCircle, Presentation, UploadCloud } from 'lucide-react'
+import { ArrowLeft, ArrowRight, AudioLines, GraduationCap, Languages, LoaderCircle, PlayCircle, Presentation, School, UploadCloud } from 'lucide-react'
 import type { Language } from '../core'
-import { accounts, demoOtp, demoSchool, formatPhone, initials, type Account, type Role } from './accounts'
+import { accounts, demoSchool, describeAccount, formatPhone, initials, roleName, type Account, type Role } from './accounts'
+import { SignInError, type SignInRequest } from './session'
 import './auth.css'
 
-/** Demonstration sign-in for teachers and students: a mobile number and one-time code, or a sample account. */
-export default function LoginPage({ initialRole, language, onLanguage, onSignedIn, onBack }: {
+const roles: { role: Role; Icon: typeof Presentation }[] = [
+  { role: 'student', Icon: GraduationCap },
+  { role: 'teacher', Icon: Presentation },
+  { role: 'admin', Icon: School },
+]
+
+/** Sign-in for students, teachers and the principal: a mobile number and one-time code, or a sample account. */
+export default function LoginPage({ initialRole, language, onLanguage, signIn, onSignedIn, onBack }: {
   initialRole: Role
   language: Language
   onLanguage: (language: Language) => void
+  signIn: (request: SignInRequest) => Promise<Account>
   onSignedIn: (account: Account) => void
   onBack: () => void
 }) {
@@ -19,8 +27,9 @@ export default function LoginPage({ initialRole, language, onLanguage, onSignedI
   const [step, setStep] = useState<'phone' | 'code'>('phone')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
-  const matching = accounts.find((account) => account.role === role && account.phone === phone)
-  const roleName = role === 'teacher' ? t('teacher', 'ஆசிரியர்') : t('student', 'மாணவர்')
+  const [busy, setBusy] = useState(false)
+  const name = roleName(role, tamil)
+  const featured = accounts.filter((account) => account.role === role && account.featured)
 
   function chooseRole(next: Role) {
     setRole(next)
@@ -38,21 +47,36 @@ export default function LoginPage({ initialRole, language, onLanguage, onSignedI
       return
     }
     if (!accounts.some((account) => account.role === role && account.phone === digits)) {
-      setError(t(`No ${roleName} demo account uses this number. Choose one of the demo accounts below.`,
-        `இந்த எண்ணில் ${roleName} மாதிரிக் கணக்கு இல்லை. கீழே உள்ள மாதிரிக் கணக்குகளில் ஒன்றைத் தேர்ந்தெடுங்கள்.`))
+      setError(t(`No ${name.toLowerCase()} demo account uses this number. Choose one of the demo accounts below.`,
+        `இந்த எண்ணில் ${name} மாதிரிக் கணக்கு இல்லை. கீழே உள்ள மாதிரிக் கணக்குகளில் ஒன்றைத் தேர்ந்தெடுங்கள்.`))
       return
     }
     setError('')
     setStep('code')
   }
 
+  async function finish(request: SignInRequest) {
+    setBusy(true)
+    setError('')
+    try {
+      onSignedIn(await signIn(request))
+    } catch (problem) {
+      setError(problem instanceof SignInError && problem.status === 401
+        ? t('That code is not right. In this demo the code is 123456.', 'குறியீடு தவறு. இந்த மாதிரியில் குறியீடு 123456.')
+        : problem instanceof SignInError && problem.status === 404
+          ? t('This demo account could not be found.', 'இந்த மாதிரிக் கணக்கு கிடைக்கவில்லை.')
+          : t('Could not reach the KuralVizhi server. Check the connection and try again.', 'குரல்விழி சேவையகத்தை அணுக முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலுங்கள்.'))
+      setBusy(false)
+    }
+  }
+
   function verify(event: FormEvent) {
     event.preventDefault()
-    if (code.trim() !== demoOtp || !matching) {
-      setError(t('That code is not right. In this demo the code is 123456.', 'குறியீடு தவறு. இந்த மாதிரியில் குறியீடு 123456.'))
+    if (!/^\d{6}$/.test(code.trim())) {
+      setError(t('Enter the 6-digit code.', '6 இலக்கக் குறியீட்டை உள்ளிடுங்கள்.'))
       return
     }
-    onSignedIn(matching)
+    void finish({ role, phone, code: code.trim() })
   }
 
   return (
@@ -64,12 +88,13 @@ export default function LoginPage({ initialRole, language, onLanguage, onSignedI
           <li><UploadCloud size={18} />{t('Teachers upload a class once.', 'ஆசிரியர் வகுப்பை ஒருமுறை பதிவேற்றுகிறார்.')}</li>
           <li><AudioLines size={18} />{t('Students ask aloud in Tamil or English.', 'மாணவர்கள் தமிழிலோ ஆங்கிலத்திலோ குரலில் கேட்கிறார்கள்.')}</li>
           <li><PlayCircle size={18} />{t('Every answer points to the moment in class.', 'ஒவ்வொரு பதிலும் வகுப்பின் அந்தத் தருணத்தைக் காட்டுகிறது.')}</li>
+          <li><School size={18} />{t('The principal sees which classes need help.', 'எந்த வகுப்புக்கு உதவி தேவை என்பதைத் தலைமை ஆசிரியர் பார்க்கிறார்.')}</li>
         </ul>
       </aside>
 
       <main className="auth-main">
         <div className="auth-top">
-          <button type="button" className="auth-back" onClick={onBack}><ArrowLeft size={16} />{t('Overview', 'முகப்பு')}</button>
+          <button type="button" className="auth-back" onClick={onBack}><ArrowLeft size={16} />{t('Home', 'முகப்பு')}</button>
           <div className="auth-language" role="group" aria-label={t('Language', 'மொழி')}>
             <Languages size={15} />
             <button type="button" lang="en" aria-pressed={language === 'en'} onClick={() => onLanguage('en')}>English</button>
@@ -81,8 +106,11 @@ export default function LoginPage({ initialRole, language, onLanguage, onSignedI
           <h2 id="auth-title">{t('Sign in', 'உள்நுழைக')}</h2>
           <p className="auth-school">{tamil ? demoSchool.nameTa : demoSchool.name}</p>
           <div className="auth-roles" role="radiogroup" aria-label={t('I am a', 'நான்')}>
-            <button type="button" role="radio" aria-checked={role === 'teacher'} onClick={() => chooseRole('teacher')}><Presentation size={18} />{t('Teacher', 'ஆசிரியர்')}</button>
-            <button type="button" role="radio" aria-checked={role === 'student'} onClick={() => chooseRole('student')}><GraduationCap size={18} />{t('Student', 'மாணவர்')}</button>
+            {roles.map(({ role: option, Icon }) => (
+              <button key={option} type="button" role="radio" aria-checked={role === option} onClick={() => chooseRole(option)}>
+                <Icon size={18} />{roleName(option, tamil)}
+              </button>
+            ))}
           </div>
 
           {step === 'phone' ? (
@@ -99,7 +127,7 @@ export default function LoginPage({ initialRole, language, onLanguage, onSignedI
               <input id="auth-code" className="auth-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
                 value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
               <p className="auth-hint">{t('Demo: no SMS is sent. Use 123456.', 'மாதிரி: குறுஞ்செய்தி அனுப்பப்படாது. 123456 பயன்படுத்துங்கள்.')}</p>
-              <button className="auth-primary">{t('Verify and sign in', 'சரிபார்த்து உள்நுழை')}<ArrowRight size={16} /></button>
+              <button className="auth-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="auth-spin" /> : null}{t('Verify and sign in', 'சரிபார்த்து உள்நுழை')}<ArrowRight size={16} /></button>
               <button type="button" className="auth-link" onClick={() => { setStep('phone'); setCode(''); setError('') }}>{t('Change number', 'எண்ணை மாற்று')}</button>
             </form>
           )}
@@ -108,19 +136,20 @@ export default function LoginPage({ initialRole, language, onLanguage, onSignedI
           <div className="auth-demo">
             <h3>{t('Or continue with a demo account', 'அல்லது மாதிரிக் கணக்கில் தொடருங்கள்')}</h3>
             <ul>
-              {accounts.filter((account) => account.role === role).map((account) => (
+              {featured.map((account) => (
                 <li key={account.id}>
-                  <button type="button" onClick={() => onSignedIn(account)} aria-label={t(`Continue as ${account.name}`, `${account.nameTa} ஆகத் தொடர்`)}>
+                  <button type="button" disabled={busy} onClick={() => void finish({ accountId: account.id })}
+                    aria-label={t(`Continue as ${account.name}`, `${account.nameTa} ஆகத் தொடர்`)}>
                     <span className="auth-avatar" style={{ background: account.color }} aria-hidden="true">{initials(account)}</span>
-                    <span className="auth-person"><strong>{tamil ? account.nameTa : account.name}</strong><small>{tamil ? account.detailTa : account.detail} · +91 {formatPhone(account.phone)}</small></span>
+                    <span className="auth-person"><strong>{tamil ? account.nameTa : account.name}</strong><small>{describeAccount(account, tamil)} · +91 {formatPhone(account.phone)}</small></span>
                     <ArrowRight size={16} aria-hidden="true" />
                   </button>
                 </li>
               ))}
             </ul>
           </div>
-          <p className="auth-note">{t('A demonstration sign-in with fictional accounts. No SMS is sent and nothing leaves this browser.',
-            'கற்பனைக் கணக்குகளுடன் கூடிய மாதிரி உள்நுழைவு. குறுஞ்செய்தி அனுப்பப்படாது, எதுவும் இந்த உலாவியை விட்டு வெளியேறாது.')}</p>
+          <p className="auth-note">{t('A demonstration sign-in with a fictional school. No SMS is sent. The server checks every request against the signed-in role.',
+            'கற்பனைப் பள்ளியுடன் கூடிய மாதிரி உள்நுழைவு. குறுஞ்செய்தி அனுப்பப்படாது. ஒவ்வொரு கோரிக்கையையும் உள்நுழைந்தவரின் பங்கிற்கு ஏற்ப சேவையகம் சரிபார்க்கிறது.')}</p>
         </section>
       </main>
     </div>

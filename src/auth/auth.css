@@ -37,8 +37,8 @@
 .auth-card { width: 100%; max-width: 520px; display: grid; gap: 1rem; padding: clamp(1.2rem, 3vw, 2rem); border: 1px solid var(--auth-line); border-radius: 18px; background: var(--auth-paper); }
 .auth-card h2 { margin: 0; font-size: 1.9rem; letter-spacing: -.04em; }
 .auth-school { margin: -.6rem 0 0; color: var(--auth-muted); font-size: .9rem; }
-.auth-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px; border-radius: 12px; background: color-mix(in srgb, var(--auth-line) 45%, var(--auth-paper)); }
-.auth-roles button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 46px; border: 0; border-radius: 9px; background: transparent; color: var(--auth-muted); font-weight: 650; }
+.auth-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 4px; border-radius: 12px; background: color-mix(in srgb, var(--auth-line) 45%, var(--auth-paper)); }
+.auth-roles button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; min-height: 46px; padding: 6px; border: 0; border-radius: 9px; background: transparent; color: var(--auth-muted); font-weight: 650; line-height: 1.2; text-align: center; }
 .auth-roles button[aria-checked="true"] { background: var(--auth-paper); color: var(--auth-teal); box-shadow: 0 1px 3px rgba(20, 40, 35, .16); }
 .auth-form { display: grid; gap: .55rem; }
 .auth-form label { font-size: .82rem; font-weight: 650; color: var(--auth-muted); }
@@ -50,6 +50,10 @@
 .auth-code { border: 1px solid var(--auth-line); border-radius: 10px; font-size: 1.4rem; letter-spacing: .4em; text-align: center; }
 .auth-primary { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 48px; margin-top: .3rem; border: 0; border-radius: 10px; background: var(--auth-teal); color: var(--auth-paper); font-size: 1rem; font-weight: 700; }
 .auth-primary:hover { background: color-mix(in srgb, var(--auth-teal) 86%, #000); }
+.auth-primary:disabled, .auth-demo button:disabled { opacity: .65; cursor: progress; }
+.auth-spin { animation: auth-spin 1s linear infinite; }
+@keyframes auth-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .auth-spin { animation: none; } }
 .auth-link { justify-self: center; border: 0; background: none; color: var(--auth-teal); font-size: .86rem; font-weight: 650; padding: 4px; }
 .auth-sent { margin: 0; line-height: 1.5; font-size: .92rem; }
 .auth-hint { margin: 0; color: var(--auth-muted); font-size: .8rem; }
@@ -71,5 +75,8 @@
   .auth-brand h1 { font-size: 1.6rem; }
   .auth-brand ul { display: none; }
   .auth-main { padding: 1rem 1rem 2rem; }
+}
+@media (max-width: 420px) {
+  .auth-roles button { flex-direction: column; gap: 3px; font-size: .8rem; }
 }
 html[data-contrast="high"] .auth-roles button[aria-checked="true"] { outline: 2px solid currentColor; }

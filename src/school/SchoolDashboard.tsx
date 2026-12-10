@@ -1,0 +1,507 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  AlertTriangle, BookOpen, CheckCircle2, ChevronRight, Clock3, Eye, GraduationCap, Info, LoaderCircle, MessageCircleQuestion,
+  Presentation, RefreshCw, School, Search, TrendingUp, Users, Video, X,
+} from 'lucide-react'
+import { completion, gradeName, subjectIds, subjectName, type LessonActivity, type LessonSummary, type SchoolReport, type SubjectId } from '../core'
+import {
+  accountById, classById, classLabel, demoSchool, describeAccount, formatPhone, initials, schoolClasses, studentGrade, studentList,
+  teachers, type Account, type Principal, type SchoolClass, type Student, type Teacher,
+} from '../auth/accounts'
+import { schoolReport } from '../schoolApi'
+import './school.css'
+
+type Tab = 'classes' | 'teachers' | 'students' | 'lessons'
+
+const day = 24 * 60 * 60 * 1000
+const percent = (value: number) => Math.round(value * 100) + '%'
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+const mean = (values: number[]) => (values.length ? sum(values) / values.length : 0)
+
+function duration(ms: number): string {
+  const minutes = Math.round(ms / 60000)
+  if (ms <= 0) return '0 min'
+  if (minutes < 1) return 'under 1 min'
+  if (minutes < 60) return minutes + ' min'
+  return Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min'
+}
+
+const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+function ago(iso: string | undefined, now: number): string {
+  if (!iso) return 'Never'
+  const elapsed = Date.parse(iso) - now
+  const hours = Math.round(elapsed / (60 * 60 * 1000))
+  if (Math.abs(hours) < 1) return 'Just now'
+  if (Math.abs(hours) < 24) return relativeFormat.format(hours, 'hour')
+  return relativeFormat.format(Math.round(elapsed / day), 'day')
+}
+
+function latest(records: LessonActivity[]): string | undefined {
+  return records.reduce<string | undefined>((found, record) => (!found || record.lastAt > found ? record.lastAt : found), undefined)
+}
+
+function Avatar({ person }: { person: Account }) {
+  return <span className="sd-avatar" style={{ background: person.color }} aria-hidden="true">{initials(person)}</span>
+}
+
+function Progress({ value }: { value: number }) {
+  return <span className="sd-progress"><span className="sd-bar" aria-hidden="true"><i style={{ width: percent(value) }} /></span>{percent(value)}</span>
+}
+
+/** A modal panel for one student or one lesson. */
+function Sheet({ title, subtitle, close, children }: { title: string; subtitle: string; close: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const element = ref.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+  return (
+    <dialog ref={ref} className="sd-sheet" aria-label={title} onCancel={(event) => { event.preventDefault(); close() }}
+      onClick={(event) => { if (event.target === ref.current) close() }}>
+      <div className="sd-sheet-inner">
+        <header>
+          <div><h2>{title}</h2><p>{subtitle}</p></div>
+          <button type="button" className="sd-icon" onClick={close} aria-label="Close"><X size={19} /></button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+
+/** The principal's view of the school: classes, teachers, students, and who has watched each lesson. */
+export default function SchoolDashboard({ account, onOpenLesson }: { account: Principal; onOpenLesson: (id: string) => void }) {
+  const [report, setReport] = useState<SchoolReport | null>(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [tab, setTab] = useState<Tab>('classes')
+  const [classFilter, setClassFilter] = useState('all')
+  const [gradeFilter, setGradeFilter] = useState<number | 'all'>('all')
+  const [subjectFilter, setSubjectFilter] = useState<SubjectId | 'all'>('all')
+  const [search, setSearch] = useState('')
+  const [lessonOpen, setLessonOpen] = useState<string | null>(null)
+  const [studentOpen, setStudentOpen] = useState<string | null>(null)
+
+  function load() {
+    setLoading(true)
+    setError('')
+    schoolReport().then(setReport)
+      .catch((problem) => setError(problem instanceof Error ? problem.message : 'The school report could not be loaded.'))
+      .finally(() => setLoading(false))
+  }
+  useEffect(load, [])
+
+  const view = useMemo(() => {
+    if (!report) return null
+    const now = Date.parse(report.generatedAt)
+    const lessons = report.lessons
+    // Students see published lessons that are filed under a subject and their class.
+    const live = lessons.filter((lesson) => lesson.published && lesson.subjectId && lesson.grade !== undefined && (lesson.kind === 'board' || lesson.status === 'ready'))
+    const records = new Map<string, LessonActivity>(report.activity.map((record) => [record.studentId + ' ' + record.lessonId, record]))
+    const recordOf = (studentId: string, lessonId: string) => records.get(studentId + ' ' + lessonId)
+    const forGrade = (grade: number | undefined) => live.filter((lesson) => lesson.grade === grade)
+    const classmates = (grade: number | undefined) => studentList.filter((student) => studentGrade(student) === grade)
+
+    function student(person: Student) {
+      const available = forGrade(studentGrade(person))
+      const own = available.map((lesson) => recordOf(person.id, lesson.id)).filter((record): record is LessonActivity => Boolean(record))
+      return {
+        available, records: own, opened: own.length,
+        progress: mean(available.map((lesson) => completion(recordOf(person.id, lesson.id), lesson.durationMs))),
+        timeMs: sum(own.map((record) => record.timeMs)), questions: sum(own.map((record) => record.questions)), lastAt: latest(own),
+        activeThisWeek: own.some((record) => now - Date.parse(record.lastAt) < 7 * day),
+      }
+    }
+    function lesson(item: LessonSummary) {
+      const students = classmates(item.grade)
+      const viewers = students.map((person) => recordOf(person.id, item.id)).filter((record): record is LessonActivity => Boolean(record))
+      return {
+        students, viewers,
+        progress: mean(students.map((person) => completion(recordOf(person.id, item.id), item.durationMs))),
+        questions: sum(viewers.map((record) => record.questions)),
+        notStarted: students.filter((person) => !recordOf(person.id, item.id)),
+      }
+    }
+    const studentStats = new Map(studentList.map((person) => [person.id, student(person)]))
+    const classStats = (item: SchoolClass) => {
+      const members = studentList.filter((person) => person.classId === item.id)
+      return {
+        members, lessons: forGrade(item.grade),
+        active: members.filter((person) => studentStats.get(person.id)!.activeThisWeek).length,
+        progress: mean(members.map((person) => studentStats.get(person.id)!.progress)),
+        classTeacher: teachers.find((teacher) => teacher.classTeacherOf === item.id),
+        subjects: subjectIds.map((id) => ({
+          id, teachers: teachers.filter((teacher) => teacher.subjects.includes(id) && teacher.classIds.includes(item.id)),
+          lessons: forGrade(item.grade).filter((lessonItem) => lessonItem.subjectId === id).length,
+        })).filter((entry) => entry.teachers.length || entry.lessons),
+      }
+    }
+    const teacherStats = (teacher: Teacher) => {
+      const own = lessons.filter((item) => item.teacherId === teacher.id)
+      const ownIds = new Set(own.map((item) => item.id))
+      const uploads = own.filter((item) => !item.isDemo).map((item) => item.createdAt).sort()
+      return {
+        published: own.filter((item) => item.published).length, drafts: own.filter((item) => !item.published).length,
+        reached: new Set(report.activity.filter((record) => ownIds.has(record.lessonId)).map((record) => record.studentId)).size,
+        questions: sum(report.activity.filter((record) => ownIds.has(record.lessonId)).map((record) => record.questions)),
+        lastUpload: uploads[uploads.length - 1],
+      }
+    }
+    // Plain-language notes on where the school needs attention.
+    const insights: { tone: 'warn' | 'good' | 'info'; text: string }[] = []
+    for (const item of schoolClasses) {
+      if (!forGrade(item.grade).length) insights.push({ tone: 'warn', text: `${classLabel(item)} has no published lessons yet.` })
+    }
+    const gaps = live.map((item) => ({ item, stats: lesson(item) })).filter(({ stats }) => stats.notStarted.length)
+      .sort((a, b) => b.stats.notStarted.length / b.stats.students.length - a.stats.notStarted.length / a.stats.students.length)
+    for (const { item, stats } of gaps.slice(0, 2)) {
+      insights.push({ tone: 'warn', text: `${stats.notStarted.length} of ${stats.students.length} students in ${gradeName(item.grade!)} have not opened “${item.title}”.` })
+    }
+    const unfiled = lessons.filter((item) => !item.isDemo && (!item.subjectId || item.grade === undefined)).length
+    if (unfiled) insights.push({ tone: 'info', text: `${unfiled} ${unfiled === 1 ? 'lesson has' : 'lessons have'} no class or subject yet, so students cannot see ${unfiled === 1 ? 'it' : 'them'}.` })
+    const best = schoolClasses.map((item) => ({ item, progress: classStats(item).progress })).sort((a, b) => b.progress - a.progress)[0]
+    if (best && best.progress > 0) insights.push({ tone: 'good', text: `${classLabel(best.item)} has the highest average progress: ${percent(best.progress)}.` })
+    return {
+      now, lessons, live, recordOf, studentStats, lesson, classStats, teacherStats, insights,
+      sample: report.activity.some((record) => record.sample),
+      active: studentList.filter((person) => studentStats.get(person.id)!.activeThisWeek).length,
+      questions: sum(report.activity.filter((record) => live.some((item) => item.id === record.lessonId)).map((record) => record.questions)),
+      progress: mean(studentList.map((person) => studentStats.get(person.id)!.progress)),
+    }
+  }, [report])
+
+  if (loading && !report) return <div className="sd-state" role="status"><LoaderCircle size={22} className="sd-spin" />Loading the school report…</div>
+  if (error && !report) {
+    return (
+      <div className="sd-state" role="alert">
+        <AlertTriangle size={22} />{error}
+        <button type="button" className="sd-button" onClick={load}><RefreshCw size={15} />Try again</button>
+      </div>
+    )
+  }
+  if (!view) return null
+
+  const term = search.trim().toLocaleLowerCase()
+  const shownStudents = studentList.filter((person) => (classFilter === 'all' || person.classId === classFilter)
+    && (!term || [person.name, person.nameTa, person.phone].some((text) => text.toLocaleLowerCase().includes(term))))
+  const shownLessons = view.lessons.filter((item) => (gradeFilter === 'all' || item.grade === gradeFilter)
+    && (subjectFilter === 'all' || item.subjectId === subjectFilter)
+    && (!term || item.title.toLocaleLowerCase().includes(term)))
+    .sort((a, b) => (a.grade ?? 99) - (b.grade ?? 99) || a.title.localeCompare(b.title))
+  const tabs: { id: Tab; label: string; Icon: typeof School; count: number }[] = [
+    { id: 'classes', label: 'Classes', Icon: School, count: schoolClasses.length },
+    { id: 'teachers', label: 'Teachers', Icon: Presentation, count: teachers.length },
+    { id: 'students', label: 'Students', Icon: GraduationCap, count: studentList.length },
+    { id: 'lessons', label: 'Lessons', Icon: BookOpen, count: view.lessons.length },
+  ]
+  const openStudent = studentOpen ? studentList.find((person) => person.id === studentOpen) : undefined
+  const openLesson = lessonOpen ? view.lessons.find((item) => item.id === lessonOpen) : undefined
+  const showClass = (id: string) => { setClassFilter(id); setSearch(''); setTab('students') }
+  const showGrade = (grade: number) => { setGradeFilter(grade); setSubjectFilter('all'); setSearch(''); setTab('lessons') }
+  const firstName = account.name.split(' ')[0]
+
+  return (
+    <section className="sd-page" aria-labelledby="sd-title">
+      <header className="sd-head">
+        <div>
+          <span className="sd-kicker"><School size={14} />{demoSchool.name}</span>
+          <h1 id="sd-title">School dashboard</h1>
+          <p>Welcome, {firstName}. Every class, teacher and student, and who has watched each lesson.</p>
+        </div>
+        <button type="button" className="sd-button" onClick={load} disabled={loading}><RefreshCw size={15} className={loading ? 'sd-spin' : ''} />Refresh</button>
+      </header>
+      {view.sample && (
+        <p className="sd-note"><Info size={16} />The demo school starts with sample viewing history for its sample lessons. Real use by students replaces it.</p>
+      )}
+
+      <div className="sd-tiles">
+        <div className="sd-tile"><Users size={18} /><strong>{studentList.length}</strong><span>Students</span><small>{view.active} active in the last 7 days</small></div>
+        <div className="sd-tile"><Presentation size={18} /><strong>{teachers.length}</strong><span>Teachers</span><small>{new Set(teachers.flatMap((teacher) => teacher.subjects)).size} subjects</small></div>
+        <div className="sd-tile"><School size={18} /><strong>{schoolClasses.length}</strong><span>Classes</span><small>{schoolClasses.map((item) => item.id.replace('-', ' ')).join(', ')}</small></div>
+        <div className="sd-tile"><BookOpen size={18} /><strong>{view.live.length}</strong><span>Lessons students can see</span><small>{view.lessons.length - view.live.length} drafts or unfiled</small></div>
+        <div className="sd-tile"><TrendingUp size={18} /><strong>{percent(view.progress)}</strong><span>Average progress</span><small>Share of each class’s lessons reached</small></div>
+        <div className="sd-tile"><MessageCircleQuestion size={18} /><strong>{view.questions}</strong><span>Questions asked</span><small>By voice or typing</small></div>
+      </div>
+
+      {view.insights.length > 0 && (
+        <section className="sd-insights" aria-labelledby="sd-insights-title">
+          <h2 id="sd-insights-title">Needs attention</h2>
+          <ul>
+            {view.insights.map((insight) => (
+              <li key={insight.text} data-tone={insight.tone}>
+                {insight.tone === 'good' ? <CheckCircle2 size={16} /> : insight.tone === 'warn' ? <AlertTriangle size={16} /> : <Info size={16} />}
+                {insight.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="sd-tabs" role="tablist" aria-label="School report">
+        {tabs.map(({ id, label, Icon, count }) => (
+          <button key={id} type="button" role="tab" id={'sd-tab-' + id} aria-selected={tab === id} aria-controls="sd-panel"
+            onClick={() => { setTab(id); setSearch('') }}>
+            <Icon size={16} />{label}<span>{count}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="sd-panel" id="sd-panel" role="tabpanel" aria-labelledby={'sd-tab-' + tab}>
+        {tab === 'classes' && (
+          <div className="sd-classes">
+            {schoolClasses.map((item) => {
+              const stats = view.classStats(item)
+              return (
+                <article key={item.id} className="sd-class">
+                  <header>
+                    <h3>{classLabel(item)}</h3>
+                    <span>{stats.classTeacher ? 'Class teacher: ' + stats.classTeacher.name : 'No class teacher'}</span>
+                  </header>
+                  <dl>
+                    <div><dt>Students</dt><dd>{stats.members.length}</dd></div>
+                    <div><dt>Lessons</dt><dd>{stats.lessons.length}</dd></div>
+                    <div><dt>Active this week</dt><dd>{stats.active} of {stats.members.length}</dd></div>
+                    <div><dt>Average progress</dt><dd><Progress value={stats.progress} /></dd></div>
+                  </dl>
+                  <ul className="sd-subject-list">
+                    {stats.subjects.map((entry) => (
+                      <li key={entry.id}>
+                        <strong>{subjectName(entry.id)}</strong>
+                        <span>{entry.teachers.map((teacher) => teacher.name).join(', ') || 'No teacher'}</span>
+                        <span className={entry.lessons ? '' : 'sd-muted'}>{entry.lessons} {entry.lessons === 1 ? 'lesson' : 'lessons'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <footer>
+                    <button type="button" className="sd-button" onClick={() => showClass(item.id)}>Students<ChevronRight size={15} /></button>
+                    <button type="button" className="sd-button" onClick={() => showGrade(item.grade)}>Lessons<ChevronRight size={15} /></button>
+                  </footer>
+                </article>
+              )
+            })}
+          </div>
+        )}
+
+        {tab === 'teachers' && (
+          <div className="sd-table-wrap">
+            <table className="sd-table">
+              <caption className="sd-hidden">Teachers</caption>
+              <thead><tr><th scope="col">Teacher</th><th scope="col">Subjects</th><th scope="col">Classes</th><th scope="col">Lessons</th><th scope="col">Students reached</th><th scope="col">Questions</th><th scope="col">Last upload</th></tr></thead>
+              <tbody>
+                {teachers.map((teacher) => {
+                  const stats = view.teacherStats(teacher)
+                  return (
+                    <tr key={teacher.id}>
+                      <th scope="row"><span className="sd-person"><Avatar person={teacher} /><span><strong>{teacher.name}</strong><small>+91 {formatPhone(teacher.phone)}</small></span></span></th>
+                      <td>{teacher.subjects.map((id) => subjectName(id)).join(', ')}</td>
+                      <td>{teacher.classIds.map((id) => id.replace('-', ' ')).join(', ')}</td>
+                      <td>{stats.published} published{stats.drafts ? ` · ${stats.drafts} ${stats.drafts === 1 ? 'draft' : 'drafts'}` : ''}</td>
+                      <td>{stats.reached}</td>
+                      <td>{stats.questions}</td>
+                      <td>{stats.lastUpload ? ago(stats.lastUpload, view.now) : <span className="sd-muted">Sample lessons only</span>}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {tab === 'students' && (
+          <>
+            <div className="sd-filters">
+              <div className="sd-chips" role="group" aria-label="Class">
+                {['all', ...schoolClasses.map((item) => item.id)].map((id) => (
+                  <button key={id} type="button" aria-pressed={classFilter === id} onClick={() => setClassFilter(id)}>
+                    {id === 'all' ? 'All classes' : classLabel(classById(id)!)}
+                  </button>
+                ))}
+              </div>
+              <label className="sd-search"><Search size={16} /><input type="search" value={search} placeholder="Search students" aria-label="Search students" onChange={(event) => setSearch(event.target.value)} /></label>
+            </div>
+            <div className="sd-table-wrap">
+              <table className="sd-table sd-clickable">
+                <caption className="sd-hidden">Students</caption>
+                <thead><tr><th scope="col">Student</th><th scope="col">Class</th><th scope="col">Lessons opened</th><th scope="col">Progress</th><th scope="col">Study time</th><th scope="col">Questions</th><th scope="col">Last active</th></tr></thead>
+                <tbody>
+                  {shownStudents.map((person) => {
+                    const stats = view.studentStats.get(person.id)!
+                    return (
+                      <tr key={person.id}>
+                        <th scope="row">
+                          <button type="button" className="sd-person sd-link" onClick={() => setStudentOpen(person.id)} aria-label={`${person.name}, details`}>
+                            <Avatar person={person} /><span><strong>{person.name}</strong><small>{person.language === 'ta' ? 'Learns in Tamil' : 'Learns in English'}</small></span>
+                          </button>
+                        </th>
+                        <td>{person.classId.replace('-', ' ')}</td>
+                        <td>{stats.opened} of {stats.available.length}</td>
+                        <td><Progress value={stats.progress} /></td>
+                        <td>{duration(stats.timeMs)}</td>
+                        <td>{stats.questions}</td>
+                        <td>{ago(stats.lastAt, view.now)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              {!shownStudents.length && <p className="sd-empty">No students match.</p>}
+            </div>
+          </>
+        )}
+
+        {tab === 'lessons' && (
+          <>
+            <div className="sd-filters">
+              <label className="sd-select">Class
+                <select value={gradeFilter} onChange={(event) => setGradeFilter(event.target.value === 'all' ? 'all' : Number(event.target.value))}>
+                  <option value="all">All classes</option>
+                  {[...new Set(schoolClasses.map((item) => item.grade))].map((grade) => <option key={grade} value={grade}>{gradeName(grade)}</option>)}
+                </select>
+              </label>
+              <label className="sd-select">Subject
+                <select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value as SubjectId | 'all')}>
+                  <option value="all">All subjects</option>
+                  {subjectIds.map((id) => <option key={id} value={id}>{subjectName(id)}</option>)}
+                </select>
+              </label>
+              <label className="sd-search"><Search size={16} /><input type="search" value={search} placeholder="Search lessons" aria-label="Search lessons" onChange={(event) => setSearch(event.target.value)} /></label>
+            </div>
+            <div className="sd-table-wrap">
+              <table className="sd-table sd-clickable">
+                <caption className="sd-hidden">Lessons</caption>
+                <thead><tr><th scope="col">Lesson</th><th scope="col">Class</th><th scope="col">Subject</th><th scope="col">Teacher</th><th scope="col">Watched by</th><th scope="col">Progress</th><th scope="col">Questions</th></tr></thead>
+                <tbody>
+                  {shownLessons.map((item) => {
+                    const stats = view.lesson(item)
+                    const visible = view.live.includes(item)
+                    return (
+                      <tr key={item.id}>
+                        <th scope="row">
+                          <button type="button" className="sd-lesson sd-link" onClick={() => setLessonOpen(item.id)} aria-label={`${item.title}, who watched`}>
+                            {item.kind === 'video' ? <Video size={16} /> : <BookOpen size={16} />}
+                            <span><strong>{item.title || 'Untitled'}</strong>
+                              <small>{item.isDemo ? 'Sample lesson' : item.kind === 'video' ? 'Class video' : 'Board lesson'}{visible ? '' : item.published ? ' · needs a class and subject' : ' · draft'}{item.status && item.status !== 'ready' ? ' · ' + item.status : ''}</small></span>
+                          </button>
+                        </th>
+                        <td>{item.grade ? gradeName(item.grade) : <span className="sd-muted">None</span>}</td>
+                        <td>{item.subjectId ? subjectName(item.subjectId) : <span className="sd-muted">None</span>}</td>
+                        <td>{(item.teacherId && accountById(item.teacherId)?.name) || <span className="sd-muted">Unknown</span>}</td>
+                        <td>{visible ? `${stats.viewers.length} of ${stats.students.length}` : <span className="sd-muted">Not visible</span>}</td>
+                        <td>{visible ? <Progress value={stats.progress} /> : '—'}</td>
+                        <td>{visible ? stats.questions : '—'}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              {!shownLessons.length && <p className="sd-empty">No lessons match.</p>}
+            </div>
+          </>
+        )}
+      </div>
+
+      {openStudent && (() => {
+        const stats = view.studentStats.get(openStudent.id)!
+        const questions = stats.records.flatMap((record) => record.recent.map((entry) => ({ ...entry, lessonId: record.lessonId })))
+          .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
+        return (
+          <Sheet title={openStudent.name} subtitle={`${describeAccount(openStudent)} · +91 ${formatPhone(openStudent.phone)} · learns in ${openStudent.language === 'ta' ? 'Tamil' : 'English'}`} close={() => setStudentOpen(null)}>
+            <div className="sd-sheet-stats">
+              <span><strong>{stats.opened} of {stats.available.length}</strong>lessons opened</span>
+              <span><strong>{percent(stats.progress)}</strong>average progress</span>
+              <span><strong>{duration(stats.timeMs)}</strong>study time</span>
+              <span><strong>{stats.questions}</strong>questions</span>
+            </div>
+            <div className="sd-table-wrap">
+              <table className="sd-table">
+                <caption className="sd-hidden">Lessons for {openStudent.name}</caption>
+                <thead><tr><th scope="col">Lesson</th><th scope="col">Progress</th><th scope="col">Time</th><th scope="col">Questions</th><th scope="col">Last opened</th></tr></thead>
+                <tbody>
+                  {stats.available.map((item) => {
+                    const record = view.recordOf(openStudent.id, item.id)
+                    return (
+                      <tr key={item.id}>
+                        <th scope="row"><span className="sd-lesson"><span><strong>{item.title}</strong><small>{item.subjectId ? subjectName(item.subjectId) : ''}</small></span></span></th>
+                        <td>{record ? <Progress value={completion(record, item.durationMs)} /> : <span className="sd-muted">Not opened</span>}</td>
+                        <td>{record ? duration(record.timeMs) : '—'}</td>
+                        <td>{record?.questions ?? 0}</td>
+                        <td>{ago(record?.lastAt, view.now)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <h3 className="sd-sheet-heading">Recent questions</h3>
+            {questions.length ? (
+              <ul className="sd-questions">
+                {questions.map((entry, index) => (
+                  <li key={index}><span lang={/[஀-௿]/u.test(entry.text) ? 'ta' : 'en'}>“{entry.text}”</span><small>{view.lessons.find((item) => item.id === entry.lessonId)?.title} · {ago(entry.at, view.now)}</small></li>
+                ))}
+              </ul>
+            ) : <p className="sd-muted">No questions yet.</p>}
+          </Sheet>
+        )
+      })()}
+
+      {openLesson && (() => {
+        const stats = view.lesson(openLesson)
+        const visible = view.live.includes(openLesson)
+        const questions = stats.viewers.flatMap((record) => record.recent.map((entry) => ({ ...entry, studentId: record.studentId })))
+          .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
+        const teacher = openLesson.teacherId ? accountById(openLesson.teacherId)?.name : undefined
+        return (
+          <Sheet title={openLesson.title || 'Untitled'} close={() => setLessonOpen(null)}
+            subtitle={[openLesson.subjectId ? subjectName(openLesson.subjectId) : 'No subject', openLesson.grade ? gradeName(openLesson.grade) : 'No class', teacher].filter(Boolean).join(' · ')}>
+            {!visible ? (
+              <p className="sd-note"><Info size={16} />Students cannot see this lesson yet. {openLesson.published ? 'Its teacher needs to choose a class and a subject.' : 'It is still a draft.'}</p>
+            ) : (
+              <>
+                <div className="sd-sheet-stats">
+                  <span><strong>{stats.viewers.length} of {stats.students.length}</strong>students watched</span>
+                  <span><strong>{percent(stats.progress)}</strong>average progress</span>
+                  <span><strong>{stats.questions}</strong>questions</span>
+                  <span><strong>{stats.notStarted.length}</strong>not started</span>
+                </div>
+                {stats.notStarted.length > 0 && (
+                  <p className="sd-waiting"><Clock3 size={15} />Not started yet: {stats.notStarted.map((person) => person.name).join(', ')}</p>
+                )}
+                <div className="sd-table-wrap">
+                  <table className="sd-table">
+                    <caption className="sd-hidden">Who watched {openLesson.title}</caption>
+                    <thead><tr><th scope="col">Student</th><th scope="col">Class</th><th scope="col">Progress</th><th scope="col">Time</th><th scope="col">Questions</th><th scope="col">Last opened</th></tr></thead>
+                    <tbody>
+                      {stats.students.map((person) => {
+                        const record = view.recordOf(person.id, openLesson.id)
+                        return (
+                          <tr key={person.id}>
+                            <th scope="row"><span className="sd-person"><Avatar person={person} /><strong>{person.name}</strong></span></th>
+                            <td>{person.classId.replace('-', ' ')}</td>
+                            <td>{record ? <Progress value={completion(record, openLesson.durationMs)} /> : <span className="sd-muted">Not started</span>}</td>
+                            <td>{record ? duration(record.timeMs) : '—'}</td>
+                            <td>{record?.questions ?? 0}</td>
+                            <td>{ago(record?.lastAt, view.now)}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <h3 className="sd-sheet-heading">What students asked</h3>
+                {questions.length ? (
+                  <ul className="sd-questions">
+                    {questions.map((entry, index) => (
+                      <li key={index}><span lang={/[஀-௿]/u.test(entry.text) ? 'ta' : 'en'}>“{entry.text}”</span><small>{accountById(entry.studentId)?.name} · {ago(entry.at, view.now)}</small></li>
+                    ))}
+                  </ul>
+                ) : <p className="sd-muted">No questions yet.</p>}
+                <button type="button" className="sd-button" onClick={() => onOpenLesson(openLesson.id)}><Eye size={15} />Open the lesson</button>
+              </>
+            )}
+          </Sheet>
+        )
+      })()}
+    </section>
+  )
+}

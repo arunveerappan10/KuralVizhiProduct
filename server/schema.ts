@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Lesson } from '../src/core/models'
+import { subjectIds } from '../src/core/school'
 
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)
 const timestamp = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER)
@@ -114,6 +115,7 @@ const concept = z.object({
 
 const shape = z.object({
   id: identifier.regex(/^[a-z0-9_-]+$/), title: label(120), subject: label(80), language, createdAt: z.iso.datetime(),
+  subjectId: z.enum(subjectIds).optional(), grade: z.number().int().min(1).max(12).optional(), teacherId: identifier.optional(),
   published: z.boolean(), isDemo: z.boolean(), snapshots: z.array(snapshot).min(1).max(1200),
   mediaFrames: z.array(classroomFrame).max(8).optional(),
   pointerEvents: z.array(pointer).max(12000), segments: z.array(segment).max(600),

@@ -56,6 +56,11 @@ export class LessonStore {
     return [...demoLessons, ...[...this.lessons.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))]
   }
 
+  /** A saved or demonstration lesson. */
+  find(id: string): Lesson | undefined {
+    return this.lessons.get(id) ?? demoLessons.find((lesson) => lesson.id === id)
+  }
+
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
     const work = this.pending.then(operation)
     // A failed write leaves the last committed state available to future requests.

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { AlertTriangle, CheckCircle2, Circle, Eye, LoaderCircle, RotateCcw, Sparkles, Trash2, UploadCloud, Video } from 'lucide-react'
-import { clock, type Language, type VideoLesson, type VideoStage } from '../core'
+import { AlertTriangle, CheckCircle2, Circle, Eye, LoaderCircle, RotateCcw, Sparkles, Trash2, UploadCloud, Users, Video } from 'lucide-react'
+import { clock, gradeName, subjectName, type Language, type LessonActivity, type SubjectId, type VideoLesson, type VideoStage } from '../core'
+import { subjectOf } from '../auth/access'
+import { accountById, studentGrade, studentList, teacherGrades, type Teacher } from '../auth/accounts'
+import { schoolReport } from '../schoolApi'
 import { deleteVideo, frameUrl, listVideos, retryVideo, tutorStatus, updateVideo, uploadVideo, type TutorStatus } from '../videoApi'
 import '../student/video.css'
 
@@ -32,15 +35,38 @@ function Progress({ lesson }: { lesson: VideoLesson }) {
   )
 }
 
+/** The class and subject a video is filed under. Students see a published video for their class. */
+function Filing({ teacher, video, onChange }: { teacher: Teacher; video: VideoLesson; onChange: (changes: { subjectId?: SubjectId; grade?: number }) => void }) {
+  const subject = subjectOf(video)
+  return (
+    <div className="vu-filing">
+      <label>Class
+        <select value={video.grade ?? ''} onChange={(event) => onChange({ grade: Number(event.target.value) })}>
+          {video.grade === undefined && <option value="" disabled>Choose a class</option>}
+          {teacherGrades(teacher).map((grade) => <option key={grade} value={grade}>{gradeName(grade)}</option>)}
+        </select>
+      </label>
+      <label>Subject
+        <select value={subject && teacher.subjects.includes(subject) ? subject : ''} onChange={(event) => onChange({ subjectId: event.target.value as SubjectId })}>
+          {!(subject && teacher.subjects.includes(subject)) && <option value="" disabled>Choose a subject</option>}
+          {teacher.subjects.map((id) => <option key={id} value={id}>{subjectName(id)}</option>)}
+        </select>
+      </label>
+    </div>
+  )
+}
+
 /** Teachers upload a recorded class. KuralVizhi reads the board, transcribes the voice and prepares the tutor. */
-export default function VideoUpload({ onOpenStudent }: { onOpenStudent: (id: string) => void }) {
+export default function VideoUpload({ account, onOpenStudent }: { account: Teacher; onOpenStudent: (id: string) => void }) {
   const [videos, setVideos] = useState<VideoLesson[]>([])
+  const [activity, setActivity] = useState<LessonActivity[]>([])
   const [status, setStatus] = useState<TutorStatus | null>(null)
   const ai = status ? status.ai : null
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
-  const [subject, setSubject] = useState('')
-  const [language, setLanguage] = useState<Language>('en')
+  const [subjectId, setSubjectId] = useState<SubjectId | ''>(account.subjects.length === 1 ? account.subjects[0] : '')
+  const [grade, setGrade] = useState<number | ''>('')
+  const [language, setLanguage] = useState<Language>(account.language)
   const [uploading, setUploading] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [over, setOver] = useState(false)
@@ -54,6 +80,7 @@ export default function VideoUpload({ onOpenStudent }: { onOpenStudent: (id: str
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Class videos could not be loaded.')
     }
+    schoolReport().then((report) => setActivity(report.activity)).catch(() => undefined)
   }
 
   useEffect(() => {
@@ -82,16 +109,19 @@ export default function VideoUpload({ onOpenStudent }: { onOpenStudent: (id: str
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!file || uploading !== null) return
+    if (!grade || !subjectId) {
+      setError('Choose the class and subject this video is for.')
+      return
+    }
     setError('')
     setUploading(0)
-    const upload = uploadVideo(file, { title: title.trim(), subject: subject.trim(), language }, setUploading)
+    const upload = uploadVideo(file, { title: title.trim(), subjectId, grade, language }, setUploading)
     cancel.current = upload.cancel
     try {
       const lesson = await upload.done
       setVideos((items) => [lesson, ...items.filter((item) => item.id !== lesson.id)])
       setFile(null)
       setTitle('')
-      setSubject('')
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The upload failed.')
     } finally {
@@ -131,7 +161,7 @@ export default function VideoUpload({ onOpenStudent }: { onOpenStudent: (id: str
       <h1>Upload a class video</h1>
       <p className="vu-intro">
         Upload a recording of your class. KuralVizhi captures the board, transcribes what you say, and prepares a voice tutor.
-        Students can then ask questions aloud in English or Tamil and hear detailed explanations, including steps you did not have time to explain.
+        Students in the class you choose can then ask questions aloud in English or Tamil and hear detailed explanations, including steps you did not have time to explain.
       </p>
 
       <form className="vu-form" onSubmit={submit}>
@@ -143,7 +173,18 @@ export default function VideoUpload({ onOpenStudent }: { onOpenStudent: (id: str
         </label>
         <div className="vu-fields">
           <label>Title (optional)<input value={title} maxLength={120} onChange={(event) => setTitle(event.target.value)} placeholder="KuralVizhi can suggest one" /></label>
-          <label>Subject (optional)<input value={subject} maxLength={80} onChange={(event) => setSubject(event.target.value)} placeholder="e.g. Mathematics" /></label>
+          <label>Class
+            <select value={grade} required onChange={(event) => setGrade(Number(event.target.value))}>
+              <option value="" disabled>Choose a class</option>
+              {teacherGrades(account).map((value) => <option key={value} value={value}>{gradeName(value)}</option>)}
+            </select>
+          </label>
+          <label>Subject
+            <select value={subjectId} required onChange={(event) => setSubjectId(event.target.value as SubjectId)}>
+              <option value="" disabled>Choose a subject</option>
+              {account.subjects.map((id) => <option key={id} value={id}>{subjectName(id)}</option>)}
+            </select>
+          </label>
           <label>Language you teach in<select value={language} onChange={(event) => setLanguage(event.target.value as Language)}><option value="en">English</option><option value="ta">தமிழ் · Tamil</option></select></label>
         </div>
         {ai !== null && (
@@ -156,13 +197,13 @@ export default function VideoUpload({ onOpenStudent }: { onOpenStudent: (id: str
         {uploading !== null && <div className="vu-bar" role="progressbar" aria-label="Upload progress" aria-valuenow={Math.round(uploading * 100)}><span style={{ width: `${uploading * 100}%` }} /></div>}
         {error && <p className="vu-error" role="alert">{error}</p>}
         <div className="vu-actions">
-          <button className="vu-primary" disabled={!file || uploading !== null}><UploadCloud size={16} />{uploading !== null ? `Uploading… ${Math.round(uploading * 100)}%` : 'Upload and prepare'}</button>
+          <button className="vu-primary" disabled={!file || !grade || !subjectId || uploading !== null}><UploadCloud size={16} />{uploading !== null ? `Uploading… ${Math.round(uploading * 100)}%` : 'Upload and prepare'}</button>
           {uploading !== null && <button type="button" className="vu-button" onClick={() => cancel.current?.()}>Cancel upload</button>}
         </div>
       </form>
 
       <section className="vu-list" aria-labelledby="vu-list-title">
-        <h2 id="vu-list-title">Your class videos</h2>
+        <h2 id="vu-list-title">Class videos in {account.subjects.map((id) => subjectName(id)).join(', ')}</h2>
         {videos.length === 0 && <p className="vu-intro">No class videos yet.</p>}
         {videos.map((video) => (
           <article key={video.id} className="vu-item">
@@ -175,9 +216,17 @@ export default function VideoUpload({ onOpenStudent }: { onOpenStudent: (id: str
                 {video.status === 'ready' && <span className={'vu-badge' + (video.published ? ' vu-live' : '')}>{video.published ? 'Published' : 'Ready'}</span>}
               </h3>
               <p className="vu-item-meta">
-                {video.subject && `${video.subject} · `}{video.durationMs > 0 && `${clock(video.durationMs)} · `}{megabytes(video.bytes)} · {video.language === 'ta' ? 'Tamil' : 'English'}
+                {video.durationMs > 0 && `${clock(video.durationMs)} · `}{megabytes(video.bytes)} · {video.language === 'ta' ? 'Tamil' : 'English'}
                 {video.status === 'ready' && ` · ${video.frames.length} board photos · ${video.transcript.length} transcript lines`}
+                {video.teacherId && video.teacherId !== account.id && ` · uploaded by ${accountById(video.teacherId)?.name ?? 'another teacher'}`}
               </p>
+              <Filing teacher={account} video={video} onChange={(changes) => void change(() => updateVideo(video.id, changes))} />
+              {(video.grade === undefined || !subjectOf(video)) && <p className="vu-ai"><AlertTriangle size={16} />Students see this video once it has a class and a subject.</p>}
+              {video.published && video.grade !== undefined && (() => {
+                const classSize = studentList.filter((student) => studentGrade(student) === video.grade).length
+                const viewers = activity.filter((record) => record.lessonId === video.id).length
+                return <p className="vu-reach"><Users size={15} />Watched by {viewers} of {classSize} students in {gradeName(video.grade)}</p>
+              })()}
               {video.status === 'processing' && <Progress lesson={video} />}
               {video.status === 'failed' && <p className="vu-error">{video.error}</p>}
               {video.status === 'ready' && video.notes && <p className="vu-summary">{video.notes.summary}</p>}

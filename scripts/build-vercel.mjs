@@ -1,6 +1,7 @@
 // Writes a Vercel Build Output API (v3) directory after `vite build`.
 // Static files come from dist/. The Express API runs as one bundled function.
 import { build } from 'esbuild'
+import { randomBytes } from 'node:crypto'
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 
 const output = '.vercel/output'
@@ -20,6 +21,9 @@ await build({
   logLevel: 'warning',
   // Class-video processing is off on Vercel. Its native packages load only when a video is processed.
   external: ['@huggingface/transformers', 'ffmpeg-static'],
+  // Serverless instances share no disk, so each deployment gets one session secret in its function code.
+  // SESSION_SECRET in the project settings takes precedence.
+  define: { __SESSION_SECRET__: JSON.stringify(randomBytes(32).toString('hex')) },
 })
 
 await writeFile(fn + '/.vc-config.json', JSON.stringify({

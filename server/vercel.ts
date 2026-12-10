@@ -6,7 +6,11 @@ import { createApp } from './app'
 // instance stays warm. The built-in demonstration lessons are always available.
 const dataDirectory = path.resolve(process.env.DATA_DIR || '/tmp/kuralvizhi-data')
 
-const ready = createApp(dataDirectory, undefined, { videos: false }).then(app => {
+// scripts/build-vercel.mjs writes a secret into each build, so that sign-ins work on every instance.
+declare const __SESSION_SECRET__: string | undefined
+const builtSecret = typeof __SESSION_SECRET__ === 'string' ? __SESSION_SECRET__ : undefined
+
+const ready = createApp(dataDirectory, undefined, { videos: false, sessionSecret: process.env.SESSION_SECRET || builtSecret }).then(app => {
   // HTTPS ends at Vercel's edge, so the same-origin check reads X-Forwarded-Proto.
   app.set('trust proxy', true)
   return app

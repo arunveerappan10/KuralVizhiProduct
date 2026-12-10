@@ -5,8 +5,10 @@ import {
   Pencil, Plus, Radio, Send, Shapes, Sigma, Square, Trash2, Type, Volume2,
 } from "lucide-react";
 import Board from "../components/Board";
-import { addSegment, addWrittenSegment, appendSnapshot, confirmBinding, createLesson, formatTime, newId, placeWriting, readBoardSpeech,
-  type BoardObject, type Language, type Lesson } from "../core";
+import { addSegment, addWrittenSegment, appendSnapshot, confirmBinding, createLesson, formatTime, gradeName, newId, placeWriting, readBoardSpeech,
+  subjectName, type BoardObject, type Language, type Lesson, type SubjectId } from "../core";
+import { subjectOf } from "../auth/access";
+import { teacherGrades, type Teacher } from "../auth/accounts";
 import BindingReview from "./BindingReview";
 import ClassroomCapture from "./ClassroomCapture";
 import { maxFrames } from "./classroomMedia";
@@ -19,24 +21,37 @@ import "./teacher.css";
 type Dialog = "new" | "details" | "library" | "delete" | "clear" | "discard" | "classroom" | null;
 type Editor = { type: BoardObject["type"]; initial?: BoardObject };
 
-function LessonDetails({ initial, isNew, close, submit }: {
-  initial: Lesson; isNew: boolean; close: () => void; submit: (title: string, subject: string, language: Language) => void;
+interface Details { title: string; subjectId: SubjectId; grade: number; language: Language }
+
+/** A lesson's title, class and subject. Teachers choose only their own subjects and classes. */
+function LessonDetails({ teacher, initial, isNew, close, submit }: {
+  teacher: Teacher; initial: Lesson; isNew: boolean; close: () => void; submit: (details: Details) => void;
 }) {
+  const current = subjectOf(initial);
   const [title, setTitle] = useState(isNew ? "" : initial.title);
-  const [subject, setSubject] = useState(isNew ? "" : initial.subject);
-  const [language, setLanguage] = useState<Language>(isNew ? "en" : initial.language);
+  const [subjectId, setSubjectId] = useState<SubjectId | "">(
+    !isNew && current && teacher.subjects.includes(current) ? current : teacher.subjects.length === 1 ? teacher.subjects[0] : "");
+  const [grade, setGrade] = useState<number | "">(isNew ? "" : initial.grade ?? "");
+  const [language, setLanguage] = useState<Language>(isNew ? teacher.language : initial.language);
+  const ready = Boolean(title.trim() && subjectId && grade);
   return <StudioDialog close={close} title={isNew ? "Create a lesson" : "Lesson details"}>
-    <form className="ts-form" onSubmit={e => { e.preventDefault(); if (title.trim() && subject.trim()) submit(title.trim(), subject.trim(), language); }}>
+    <form className="ts-form" onSubmit={e => { e.preventDefault(); if (ready) submit({ title: title.trim(), subjectId: subjectId as SubjectId, grade: grade as number, language }); }}>
       <label>Lesson title<input required autoFocus value={title} maxLength={120} placeholder="e.g. Solving linear equations" onChange={e => setTitle(e.target.value)}/></label>
-      <label>Subject<input required value={subject} maxLength={80} placeholder="e.g. Mathematics" onChange={e => setSubject(e.target.value)}/></label>
+      <label>Class<select required value={grade} onChange={e => setGrade(Number(e.target.value))}>
+        <option value="" disabled>Choose a class</option>
+        {teacherGrades(teacher).map(value => <option key={value} value={value}>{gradeName(value)}</option>)}</select></label>
+      <label>Subject<select required value={subjectId} onChange={e => setSubjectId(e.target.value as SubjectId)}>
+        <option value="" disabled>Choose a subject</option>
+        {teacher.subjects.map(id => <option key={id} value={id}>{subjectName(id)}</option>)}</select></label>
       <label>Lesson language<select value={language} onChange={e => setLanguage(e.target.value as Language)}><option value="en">English</option><option value="ta">தமிழ் · Tamil</option></select></label>
-      <footer><button type="button" className="ts-btn" onClick={close}>Cancel</button><button className="ts-btn ts-primary" disabled={!title.trim() || !subject.trim()}>{isNew ? "Create lesson" : "Save details"}</button></footer>
+      <p className="ts-hint">Students in this class see the lesson after you publish it.</p>
+      <footer><button type="button" className="ts-btn" onClick={close}>Cancel</button><button className="ts-btn ts-primary" disabled={!ready}>{isNew ? "Create lesson" : "Save details"}</button></footer>
     </form>
   </StudioDialog>;
 }
 
-export default function TeacherStudio({ onOpenStudent }: { onOpenStudent: (id: string) => void }) {
-  const notebook = useNotebook();
+export default function TeacherStudio({ account, onOpenStudent }: { account: Teacher; onOpenStudent: (id: string) => void }) {
+  const notebook = useNotebook(account);
   const { lesson, now } = notebook;
   const boardSpeech = useRef<(words: string) => boolean>(() => false);
   const capture = useExplanationCapture(now, lesson.language, words => boardSpeech.current(words));
@@ -173,7 +188,7 @@ export default function TeacherStudio({ onOpenStudent }: { onOpenStudent: (id: s
   return <div className="teacher-studio">
     <header className="ts-page-head">
       <div><div className="ts-kicker"><span/> TEACHING WORKSPACE</div>
-        <h1>Teacher Studio</h1><p>Connect each explanation to the moment on your board.</p></div>
+        <h1>Teacher Studio</h1><p>Connect each explanation to the moment on your board. You see lessons in {account.subjects.map(id => subjectName(id)).join(", ")}.</p></div>
       <div className="ts-page-actions"><button className="ts-btn" disabled={locked || hasDraft || notebook.saveState === "saving"} onClick={() => setDialog("library")}><FolderOpen size={16}/>My lessons</button>
         <button className="ts-btn ts-primary" disabled={locked || hasDraft || notebook.saveState === "saving"} onClick={() => setDialog("new")}><Plus size={16}/>New lesson</button></div>
     </header>
@@ -181,7 +196,7 @@ export default function TeacherStudio({ onOpenStudent }: { onOpenStudent: (id: s
     {notebook.error && <p className="ts-alert" role="alert">{notebook.error} {notebook.saveState === "error" && <button className="ts-text-btn" onClick={() => notebook.update(existing => existing)}>Retry save</button>}</p>}
     <section className="ts-lesson-bar" aria-label="Current lesson">
       <div className="ts-title-box"><span className="ts-lesson-icon"><Layers3 size={22}/></span>
-        <div><span className="ts-subject">{lesson.subject} <span>·</span> {lesson.language === "ta" ? "தமிழ்" : "English"}</span>
+        <div><span className="ts-subject">{lesson.subject} <span>·</span> {lesson.grade ? gradeName(lesson.grade) : "No class yet"} <span>·</span> {lesson.language === "ta" ? "தமிழ்" : "English"}</span>
           <div className="ts-edit-title"><h2>{lesson.title}</h2><button className="ts-icon" disabled={locked || hasDraft} aria-label="Edit lesson details" onClick={() => setDialog("details")}><Pencil size={14}/></button></div></div>
       </div>
       <div className="ts-lesson-actions"><span className="ts-save-state"><CheckCheck size={15}/>{notebook.loading ? "Loading…" : savedText}</span>
@@ -189,7 +204,10 @@ export default function TeacherStudio({ onOpenStudent }: { onOpenStudent: (id: s
           <button className="ts-btn ts-primary" disabled={hasDraft || notebook.saveState !== "saved"} onClick={() => onOpenStudent(lesson.id)}>Student view<ArrowRight size={15}/></button></> :
           <button className="ts-btn ts-publish" disabled={locked || hasDraft}
             title="Make this lesson available in Student Workspace"
-            onClick={() => { notebook.update(existing => ({ ...existing, published: true })); setNotice("Lesson published for students."); }}><Send size={15}/>Publish lesson</button>}
+            onClick={() => {
+              if (lesson.grade === undefined) { setDialog("details"); setNotice("Choose the class for this lesson, then publish it."); return; }
+              notebook.update(existing => ({ ...existing, published: true })); setNotice("Lesson published for " + gradeName(lesson.grade) + ".");
+            }}><Send size={15}/>Publish lesson</button>}
       </div>
     </section>
     <div className="ts-columns">
@@ -286,17 +304,18 @@ export default function TeacherStudio({ onOpenStudent }: { onOpenStudent: (id: s
         const existing = notebook.current.current;
         await notebook.store({ ...existing, mediaFrames: existing.mediaFrames?.filter(frame => frame.id !== id) });
       }}/>}
-    {(dialog === "new" || dialog === "details") && <LessonDetails isNew={dialog === "new"} initial={lesson} close={() => setDialog(null)}
-      submit={(title, subject, language) => {
+    {(dialog === "new" || dialog === "details") && <LessonDetails teacher={account} isNew={dialog === "new"} initial={lesson} close={() => setDialog(null)}
+      submit={({ title, subjectId, grade, language }) => {
+        const filing = { subject: subjectName(subjectId), subjectId, grade };
         if (dialog === "new") {
-          const next = createLesson(title, subject, language); resetView(); notebook.open(next); notebook.update(() => next);
-        } else notebook.update(existing => ({ ...existing, title, subject, language }));
+          const next = { ...createLesson(title, filing.subject, language), ...filing }; resetView(); notebook.open(next); notebook.update(() => next);
+        } else notebook.update(existing => ({ ...existing, title, language, ...filing }));
         setDialog(null);
       }}/>}
     {dialog === "library" && <StudioDialog title="My lessons" close={() => setDialog(null)}>
       {notebook.library.length ? <div className="ts-library">{notebook.library.map(entry => <button key={entry.id} onClick={() => {
         resetView(); notebook.open(entry); setDialog(null);
-      }}><span className="ts-card-icon"><Layers3 size={18}/></span><span><strong>{entry.title}</strong><small>{entry.subject} · {entry.published ? "Published" : "Draft"}</small></span>
+      }}><span className="ts-card-icon"><Layers3 size={18}/></span><span><strong>{entry.title}</strong><small>{entry.subject} · {entry.grade ? gradeName(entry.grade) : "No class yet"} · {entry.published ? "Published" : "Draft"}</small></span>
         {entry.id === lesson.id ? <Check size={16}/> : <ChevronRight size={16}/>}</button>)}</div> :
         <p className="ts-hint">Create a lesson or add to your board to save your first draft.</p>}
     </StudioDialog>}

@@ -1,7 +1,9 @@
 import type { Lesson } from './core'
+import { sessionExpired } from './auth/session'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, { cache: 'no-store', ...options })
+  if (response.status === 401) sessionExpired()
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}))
     throw new Error(problem.error || 'The workspace could not complete this request.')

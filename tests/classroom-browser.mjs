@@ -45,7 +45,8 @@ async function createOwnLesson() {
   await page.goto(new URL('/#/teacher', base).href)
   await button('New lesson').click()
   await dialog.getByLabel('Lesson title').fill(title)
-  await dialog.getByLabel('Subject').fill('Fictional geometry')
+  await dialog.getByLabel('Class').selectOption('9')
+  await dialog.getByLabel('Subject').selectOption('mathematics')
   const [response] = await Promise.all([
     page.waitForResponse(isLessonWrite),
     dialogButton('Create lesson').click(),

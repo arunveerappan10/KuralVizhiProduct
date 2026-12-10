@@ -1,9 +1,16 @@
 import { addSegment } from './binding.ts'
 import type { BoardObject, BoardSnapshot, LearningConcept, Lesson } from './models'
+import type { SubjectId } from './school.ts'
 
-function demo(id: string, title: string, subject: string, snapshots: BoardSnapshot[]): Lesson {
+interface Filing {
+  subjectId: SubjectId
+  grade: number
+  teacherId: string
+}
+
+function demo(id: string, title: string, subject: string, filing: Filing, snapshots: BoardSnapshot[]): Lesson {
   return {
-    id, title, subject,
+    id, title, subject, ...filing,
     snapshots: snapshots.map(snapshot => ({ ...snapshot, objects: snapshot.objects.map(object => ({ ...object })) })),
     language: 'en', isDemo: true, published: true,
     createdAt: '2025-01-01T00:00:00.000Z', segments: [], bindings: [], pointerEvents: [], concepts: [],
@@ -37,7 +44,7 @@ function linearLesson(): Lesson {
   const seven = term('linear-seven', '7', 359, 46, 'number')
   const equals = term('linear-equals', '=', 424, 54)
   const right = term('linear-22', '22', 501, 67, 'number')
-  let lesson = demo('demo-linear', 'Linear Equations', 'Mathematics', [
+  let lesson = demo('demo-linear', 'Linear Equations', 'Mathematics', { subjectId: 'mathematics', grade: 9, teacherId: 'teacher-kavitha' }, [
     { id: 'linear-original', at: 0, label: 'Original equation', objects: [
       left, term('linear-plus', '+', 300, 47), seven, equals, right,
     ] },
@@ -109,7 +116,7 @@ function geometryLesson(): Lesson {
     { id: 'geometry-angle', at: 8500, label: 'Right angle at B', objects: [...diagram, angle] },
     { id: 'geometry-hypotenuse', at: 18000, label: 'Identify the hypotenuse', objects: [...diagram, angle, hypotenuse] },
   ]
-  let lesson = demo('demo-geometry', 'Right-Angled Triangles', 'Geometry', snapshots)
+  let lesson = demo('demo-geometry', 'Right-Angled Triangles', 'Geometry', { subjectId: 'mathematics', grade: 9, teacherId: 'teacher-kavitha' }, snapshots)
   lesson = record(lesson, snapshots[0].id, triangle.id, 'geo-intro', 1500,
     'Triangle ABC has sides AB of length three, BC of length four, and AC of length five.',
     'ABC முக்கோணத்தில் AB பக்கத்தின் நீளம் மூன்று, BC பக்கத்தின் நீளம் நான்கு, AC பக்கத்தின் நீளம் ஐந்து.')
@@ -133,6 +140,101 @@ function geometryLesson(): Lesson {
   return lesson
 }
 
+function fractionsLesson(): Lesson {
+  const quarter = term('frac-quarter', '1/4', 170, 96)
+  const plus = term('frac-plus', '+', 286, 47)
+  const twoQuarters = term('frac-two-quarters', '2/4', 353, 96)
+  const equals = term('frac-equals', '=', 469, 54)
+  const sameDenominator: BoardObject = {
+    id: 'frac-same', type: 'text', label: 'Same denominator: 4', x: 170, y: 245, width: 420, height: 44,
+    description: 'Both fractions have the denominator 4.',
+  }
+  const answer = term('frac-answer', '3/4', 543, 96)
+  const snapshots: BoardSnapshot[] = [
+    { id: 'fractions-question', at: 0, label: 'Add two fractions', objects: [quarter, plus, twoQuarters, equals, term('frac-unknown', '?', 543, 50)] },
+    { id: 'fractions-denominator', at: 10000, label: 'Same denominator', objects: [quarter, plus, twoQuarters, equals, term('frac-unknown', '?', 543, 50), sameDenominator] },
+    { id: 'fractions-answer', at: 20000, label: 'Add the numerators', objects: [quarter, plus, twoQuarters, equals, answer, sameDenominator] },
+  ]
+  let lesson = demo('demo-fractions', 'Adding Fractions', 'Mathematics', { subjectId: 'mathematics', grade: 5, teacherId: 'teacher-kavitha' }, snapshots)
+  lesson = record(lesson, snapshots[0].id, quarter.id, 'frac-intro', 1000,
+    'This is one quarter: one whole cut into four equal parts, and we take one part. We will add it to two quarters.',
+    'இது நான்கில் ஒரு பங்கு: ஒரு முழுமையை நான்கு சம பாகங்களாகப் பிரித்து, அதில் ஒரு பாகத்தை எடுப்பது. இதை நான்கில் இரண்டு பங்குகளுடன் கூட்டப் போகிறோம்.')
+  lesson = record(lesson, snapshots[1].id, sameDenominator.id, 'frac-same-size', 11000,
+    'Both fractions have the same denominator, four. The parts are the same size, so we can add them directly.',
+    'இரண்டு பின்னங்களுக்கும் பகுதி நான்குதான். பாகங்கள் ஒரே அளவில் உள்ளதால், அவற்றை நேரடியாகக் கூட்டலாம்.')
+  lesson = record(lesson, snapshots[2].id, answer.id, 'frac-sum', 21000,
+    'This answer is three quarters. We add the numerators, one and two, to get three, and the denominator stays four.',
+    'இந்த விடை நான்கில் மூன்று. தொகுதிகளான ஒன்றையும் இரண்டையும் கூட்டினால் மூன்று கிடைக்கும். பகுதி நான்காகவே இருக்கும்.')
+  lesson.concepts = [
+    concept('frac-quarter-meaning', 'What does one quarter mean?', [
+      'What is 1/4?', 'What is a quarter?', 'one part out of four', 'நான்கில் ஒரு பங்கு என்றால் என்ன?', 'கால் பங்கு என்றால் என்ன?',
+    ], 'frac-intro'),
+    concept('frac-same-denominator', 'Why can we add them directly?', [
+      'Why is the denominator the same?', 'What is a denominator?', 'same denominator',
+      'பகுதி என்றால் என்ன?', 'ஏன் நேரடியாகக் கூட்டலாம்?', 'பகுதி ஏன் மாறவில்லை?',
+    ], 'frac-same-size'),
+    concept('frac-total', 'What is the answer?', [
+      'What is 1/4 + 2/4?', 'How do we add fractions?', 'Why is the answer 3/4?', 'add the numerators',
+      'விடை என்ன?', 'பின்னங்களை எப்படிக் கூட்டுவது?', 'தொகுதிகளை ஏன் கூட்டுகிறோம்?',
+    ], 'frac-sum'),
+  ]
+  return lesson
+}
+
+function matterLesson(): Lesson {
+  const box = (id: string, x: number): BoardObject => ({ id, type: 'rectangle', label: 'Box', x, y: 60, width: 190, height: 240 })
+  const words = (id: string, label: string, x: number, y: number, height: number, description?: string): BoardObject =>
+    ({ id, type: 'text', label, x: x + 10, y, width: 170, height, ...(description ? { description } : {}) })
+  const solid = words('matter-solid', 'Solid', 40, 75, 48, 'A solid keeps a fixed shape.')
+  const liquid = words('matter-liquid', 'Liquid', 285, 75, 48, 'A liquid flows and takes the shape of its container.')
+  const gas = words('matter-gas', 'Gas', 530, 75, 48, 'A gas spreads out to fill the space it gets.')
+  const states = [
+    { ...box('matter-solid-box', 40), label: 'Solid box' }, { ...box('matter-liquid-box', 285), label: 'Liquid box' },
+    { ...box('matter-gas-box', 530), label: 'Gas box' },
+    solid, words('matter-ice', 'Ice', 40, 150, 44), words('matter-shape', 'Fixed shape', 40, 225, 40),
+    liquid, words('matter-water', 'Water', 285, 150, 44), words('matter-flows', 'Flows', 285, 225, 40),
+    gas, words('matter-steam', 'Steam', 530, 150, 44), words('matter-spreads', 'Spreads out', 530, 225, 40),
+  ]
+  const melt: BoardObject = { id: 'matter-arrow-melt', type: 'text', label: '→', x: 232, y: 150, width: 50, height: 44, description: 'Heat turns ice into water.' }
+  const boil: BoardObject = { id: 'matter-arrow-boil', type: 'text', label: '→', x: 477, y: 150, width: 50, height: 44, description: 'Heat turns water into steam.' }
+  const heat = (id: string, x: number): BoardObject => ({ id, type: 'text', label: 'Heat', x, y: 196, width: 50, height: 28 })
+  const heatMelt = heat('matter-heat-melt', 232)
+  const snapshots: BoardSnapshot[] = [
+    { id: 'matter-states', at: 0, label: 'Three states of matter', objects: states },
+    { id: 'matter-heat', at: 16000, label: 'Heating changes the state', objects: [...states, melt, heatMelt, boil, heat('matter-heat-boil', 477)] },
+  ]
+  let lesson = demo('demo-matter', 'States of Matter', 'Science', { subjectId: 'science', grade: 5, teacherId: 'teacher-senthil' }, snapshots)
+  lesson = record(lesson, snapshots[0].id, solid.id, 'matter-solid-shape', 1500,
+    'A solid has a fixed shape. Ice keeps the same shape even when you move it from one plate to another.',
+    'திண்மத்திற்கு ஒரு நிலையான வடிவம் உண்டு. பனிக்கட்டியை ஒரு தட்டிலிருந்து இன்னொரு தட்டுக்கு மாற்றினாலும் அதன் வடிவம் மாறாது.')
+  lesson = record(lesson, snapshots[0].id, liquid.id, 'matter-liquid-flow', 6000,
+    'A liquid flows. It takes the shape of its container, like water poured into a glass.',
+    'திரவம் ஓடும் தன்மை கொண்டது. குவளையில் ஊற்றிய நீரைப் போல, அது வைக்கப்படும் கொள்கலனின் வடிவத்தைப் பெறுகிறது.')
+  lesson = record(lesson, snapshots[0].id, gas.id, 'matter-gas-spread', 10500,
+    'A gas spreads out to fill all the space it gets. Steam from boiling water spreads into the air.',
+    'வாயு தனக்குக் கிடைக்கும் இடம் முழுவதும் பரவுகிறது. கொதிக்கும் நீரிலிருந்து வரும் நீராவி காற்றில் பரவுகிறது.')
+  lesson = record(lesson, snapshots[1].id, heatMelt.id, 'matter-heating', 17500,
+    'Heat changes the state. With this heat, ice melts into water, and water boils into steam. Cooling changes them back.',
+    'வெப்பம் நிலையை மாற்றுகிறது. இந்த வெப்பத்தால் பனிக்கட்டி உருகி நீராகிறது, நீர் கொதித்து நீராவியாகிறது. குளிர்வித்தால் அவை மீண்டும் பழைய நிலைக்குத் திரும்புகின்றன.')
+  lesson.concepts = [
+    concept('matter-solid-concept', 'What is a solid?', [
+      'Why does ice keep its shape?', 'fixed shape', 'திண்மம் என்றால் என்ன?', 'பனிக்கட்டியின் வடிவம் ஏன் மாறவில்லை?',
+    ], 'matter-solid-shape'),
+    concept('matter-liquid-concept', 'What is a liquid?', [
+      'Why does water take the shape of the glass?', 'Does a liquid flow?', 'திரவம் என்றால் என்ன?', 'நீர் ஏன் குவளையின் வடிவத்தைப் பெறுகிறது?',
+    ], 'matter-liquid-flow'),
+    concept('matter-gas-concept', 'What is a gas?', [
+      'Where does the steam go?', 'spreads out', 'வாயு என்றால் என்ன?', 'நீராவி எங்கே போகிறது?',
+    ], 'matter-gas-spread'),
+    concept('matter-change-concept', 'How does ice become water?', [
+      'What does heat do?', 'melting', 'boiling', 'How does water become steam?',
+      'பனிக்கட்டி எப்படி நீராகிறது?', 'வெப்பம் என்ன செய்கிறது?', 'நீர் எப்படி நீராவியாகிறது?',
+    ], 'matter-heating'),
+  ]
+  return lesson
+}
+
+/** Sample lessons of the demonstration school: two for Class 9 and two for Class 5. */
 export function createDemoLessons(): Lesson[] {
-  return [linearLesson(), geometryLesson()]
+  return [linearLesson(), geometryLesson(), fractionsLesson(), matterLesson()]
 }

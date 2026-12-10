@@ -78,16 +78,25 @@ async function server(t: TestContext, tutor: Tutor | null) {
   await once(listener, 'listening')
   t.after(() => { listener.close(); listener.closeAllConnections() })
   const base = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/api`
-  return { directory, base, video: await makeVideo(directory) }
+  /** A fetch that carries the session of one demonstration account. */
+  const as = async (accountId: string): Promise<Fetcher> => {
+    const response = await fetch(base + '/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accountId }) })
+    assert.equal(response.status, 200)
+    const cookie = response.headers.get('set-cookie')!.split(';')[0]
+    return (url, init = {}) => fetch(url, { ...init, headers: { cookie, ...(init.headers as Record<string, string> | undefined) } })
+  }
+  return { directory, base, as, fetch: await as('teacher-kavitha'), video: await makeVideo(directory) }
 }
 
-async function upload(base: string, file: string, query = 'title=&language=en') {
-  return fetch(`${base}/videos?${query}`, { method: 'POST', headers: { 'content-type': 'video/webm' }, body: await readFile(file) })
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
+
+async function upload(fetcher: Fetcher, base: string, file: string, query = 'title=&language=en') {
+  return fetcher(`${base}/videos?${query}`, { method: 'POST', headers: { 'content-type': 'video/webm' }, body: await readFile(file) })
 }
 
-async function ready(base: string, id: string): Promise<VideoLesson> {
+async function ready(fetcher: Fetcher, base: string, id: string): Promise<VideoLesson> {
   for (let i = 0; i < 300; i++) {
-    const lesson = await (await fetch(`${base}/videos/${id}`)).json() as VideoLesson
+    const lesson = await (await fetcher(`${base}/videos/${id}`)).json() as VideoLesson
     if (lesson.status !== 'processing') return lesson
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
@@ -151,16 +160,17 @@ test('spoken commands for playing a moment of the class', () => {
 
 test('an uploaded class becomes a lesson with board photos, a transcript, AI notes and spoken answers', async (t) => {
   const calls: { request?: TutorRequest; photo?: string; frames?: number }[] = []
-  const { base, directory, video } = await server(t, fakeTutor(calls))
-  const response = await upload(base, video)
+  const { base, directory, video, fetch, as } = await server(t, fakeTutor(calls))
+  const response = await upload(fetch, base, video)
   assert.equal(response.status, 202)
   const created = await response.json() as VideoLesson
   assert.equal(created.status, 'processing')
   const early = await fetch(`${base}/videos/${created.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"published":true}' })
   if (early.status !== 200) assert.equal(early.status, 409, 'Publishing waits for processing')
 
-  const lesson = await ready(base, created.id)
+  const lesson = await ready(fetch, base, created.id)
   assert.equal(lesson.status, 'ready', lesson.error)
+  assert.equal(lesson.teacherId, 'teacher-kavitha')
   assert.equal(lesson.title, 'Solving a linear equation', 'An empty title comes from the AI notes')
   assert.ok(Math.abs(lesson.durationMs - 12000) < 200)
   assert.equal(lesson.frames.length, 2, 'One photo for each distinct board')
@@ -183,8 +193,25 @@ test('an uploaded class becomes a lesson with board photos, a transcript, AI not
   assert.equal(calls[1].photo, lesson.frames[1].id, 'The tutor sees the board on the student’s screen')
   assert.equal(calls[1].request?.language, 'ta')
 
-  const published = await fetch(`${base}/videos/${lesson.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"published":true,"title":" Linear equations "}' })
-  assert.equal((await published.json() as VideoLesson).title, 'Linear equations')
+  const karthik = await as('student-karthik')
+  const priya = await as('student-priya')
+  const senthil = await as('teacher-senthil')
+  assert.equal((await karthik(`${base}/videos/${lesson.id}`)).status, 404, 'Students do not see unpublished videos')
+  assert.equal((await fetch(`${base}/videos/${lesson.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"grade":7}' })).status, 403,
+    'A teacher files videos only under classes they teach')
+  const published = await fetch(`${base}/videos/${lesson.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"published":true,"title":" Linear equations ","subjectId":"mathematics","grade":9}' })
+  const filed = await published.json() as VideoLesson
+  assert.equal(filed.title, 'Linear equations')
+  assert.deepEqual([filed.subject, filed.subjectId, filed.grade], ['Mathematics', 'mathematics', 9])
+  assert.deepEqual((await (await karthik(`${base}/videos`)).json() as VideoLesson[]).map((item) => item.id), [lesson.id], 'A Class 9 student sees it')
+  assert.equal((await karthik(`${base}/videos/${lesson.id}/media`, { headers: { range: 'bytes=0-9' } })).status, 206)
+  assert.equal((await priya(`${base}/videos/${lesson.id}`)).status, 404, 'A Class 5 student does not')
+  assert.equal((await priya(`${base}/videos/${lesson.id}/frames/${lesson.frames[0].id}.jpg`)).status, 404)
+  assert.deepEqual(await (await senthil(`${base}/videos`)).json(), [], 'A science teacher does not see a mathematics video')
+  assert.equal((await senthil(`${base}/videos/${lesson.id}`, { method: 'DELETE' })).status, 404)
+  assert.equal((await karthik(`${base}/videos/${lesson.id}`, { method: 'DELETE' })).status, 403, 'Students cannot change videos')
+  assert.equal((await upload(karthik, base, video)).status, 403, 'Students cannot upload')
+  assert.equal((await globalThis.fetch(`${base}/videos`)).status, 401, 'Signed-out requests are refused')
   const invalid = await fetch(`${base}/videos/${lesson.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: '{"status":"ready"}' })
   assert.equal(invalid.status, 400)
   const foreign = await fetch(`${base}/videos/${lesson.id}`, { method: 'DELETE', headers: { origin: 'https://example.com' } })
@@ -198,11 +225,12 @@ test('an uploaded class becomes a lesson with board photos, a transcript, AI not
 })
 
 test('without the AI tutor, or when it fails, answers quote the teacher', async (t) => {
-  const { base, video } = await server(t, null)
+  const { base, video, fetch } = await server(t, null)
   const status = await (await fetch(`${base}/tutor`)).json()
   assert.equal(status.ai, false)
-  const lesson = await ready(base, (await (await upload(base, video, 'title=Algebra&subject=Maths&language=en')).json()).id)
+  const lesson = await ready(fetch, base, (await (await upload(fetch, base, video, 'title=Algebra&subjectId=mathematics&grade=9&language=en')).json()).id)
   assert.equal(lesson.title, 'Algebra')
+  assert.deepEqual([lesson.subject, lesson.grade], ['Mathematics', 9])
   assert.equal(lesson.notes, undefined)
   assert.match(lesson.notice ?? '', /ANTHROPIC_API_KEY/)
   const answer = await (await fetch(`${base}/videos/${lesson.id}/ask`, {
@@ -212,19 +240,19 @@ test('without the AI tutor, or when it fails, answers quote the teacher', async 
   assert.equal(answer.source, 'teacher')
 
   const broken = await server(t, fakeTutor([], true))
-  const second = await ready(broken.base, (await (await upload(broken.base, broken.video)).json()).id)
-  const fallback = await (await fetch(`${broken.base}/videos/${second.id}/ask`, {
+  const second = await ready(broken.fetch, broken.base, (await (await upload(broken.fetch, broken.base, broken.video)).json()).id)
+  const fallback = await (await broken.fetch(`${broken.base}/videos/${second.id}/ask`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: 'what does x equal', language: 'en' }),
   })).json()
   assert.match(fallback.speech, /^I cannot reach my explanation service right now\. At 4 seconds/)
 })
 
 test('uploads are checked before processing', async (t) => {
-  const { base, directory } = await server(t, null)
+  const { base, directory, fetch } = await server(t, null)
   assert.equal((await fetch(`${base}/videos`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'hello' })).status, 415)
   assert.equal((await fetch(`${base}/videos`, { method: 'POST', headers: { 'content-type': 'video/mp4' } })).status, 400)
   const notVideo = await fetch(`${base}/videos`, { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: 'not really a video' })
-  const failed = await ready(base, (await notVideo.json()).id)
+  const failed = await ready(fetch, base, (await notVideo.json()).id)
   assert.equal(failed.status, 'failed')
   assert.match(failed.error ?? '', /^Processing stopped while reading the video/)
   assert.equal((await fetch(`${base}/videos/${failed.id}/ask`, {
