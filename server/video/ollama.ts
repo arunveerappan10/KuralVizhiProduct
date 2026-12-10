@@ -51,7 +51,7 @@ export function ollamaTutor(host: string, model: string, fetcher: typeof fetch =
         { role: 'system', content: answerSystem },
         { role: 'user', content: material(lesson) },
         ...request.history.slice(-12).map((turn): Message => ({ role: turn.role === 'student' ? 'user' : 'assistant', content: turn.text })),
-        { role: 'user', content: questionText(request, Boolean(photo)), ...(photo ? { images: [photo.jpeg.toString('base64')] } : {}) },
+        { role: 'user', content: questionText(request, Boolean(photo), lesson.kind), ...(photo ? { images: [photo.jpeg.toString('base64')] } : {}) },
       ], replyFormat, 120_000)
       return toReply(reply, lesson)
     },

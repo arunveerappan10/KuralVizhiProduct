@@ -12,14 +12,23 @@ export interface FramePhoto {
   jpeg: Buffer
 }
 
-/** Understands a class video and answers students' questions about it. */
+/**
+ * What the tutor reads to answer a question: a class video, or a lesson a teacher taught on the KuralVizhi board,
+ * given in the same shape. A board lesson's notes list its board states, and its transcript is the teacher's
+ * recorded explanations.
+ */
+export type TutorLesson = Pick<VideoLesson, 'title' | 'subject' | 'language' | 'durationMs' | 'transcript' | 'notes'> & {
+  kind?: 'video' | 'board'
+}
+
+/** Understands a class video and answers students' questions about it, or about a board lesson. */
 export interface Tutor {
   /** A display name such as "Claude" or "Gemini". */
   provider?: string
   /** The model currently answering. */
   model?: () => string
   understand(lesson: VideoLesson, photos: FramePhoto[]): Promise<LessonNotes>
-  answer(lesson: VideoLesson, request: TutorRequest, photo?: FramePhoto): Promise<TutorReply>
+  answer(lesson: TutorLesson, request: TutorRequest, photo?: FramePhoto): Promise<TutorReply>
 }
 
 export class TutorError extends Error {}
@@ -40,7 +49,7 @@ export const notesFormat = z.object({
     explanation: z.string(),
   })),
   concepts: z.array(z.object({ term: z.string(), termTa: z.string(), meaning: z.string() })),
-  gaps: z.array(z.string()),
+  gaps: z.array(z.object({ text: z.string(), textTa: z.string(), startSeconds: z.number() })),
   questions: z.object({ en: z.array(z.string()), ta: z.array(z.string()) }),
 })
 
@@ -80,7 +89,7 @@ export const understandTask = `Write study notes that let a tutor answer any que
 
 - sections: the natural parts of the class in time order, usually 3 to 10. For each, give startSeconds and endSeconds, a short title in English and in Tamil, teacherSaid (a faithful summary of what the teacher said, with nothing invented), board (what is written or drawn, as plain text; copy equations and labels exactly, for example "3x + 7 = 22"), frameId (the frame that best shows that board, or "" if none does), and explanation (a detailed explanation a 14-year-old could follow, including steps the teacher skipped).
 - concepts: the key terms, each with the Tamil term used in Tamil Nadu school textbooks and a one-sentence meaning in English.
-- gaps: steps, definitions or prior knowledge the teacher assumed without explaining.
+- gaps: steps, definitions or prior knowledge the teacher skipped or assumed without explaining. For each, give text (one short sentence in English naming what was skipped, for example "Why 7 is subtracted from both sides"), textTa (the same in simple Tamil), and startSeconds (where in the class it was skipped, or -1 when it concerns the whole class). Students see these and can ask for an explanation of each.
 - questions: four questions a student might ask about this class in English, and the same four in natural spoken Tamil.
 - title and subject: keep the teacher's title and subject when given. Otherwise choose short ones.
 - summary: three or four sentences in English. summaryTa: the same in simple Tamil.
@@ -89,12 +98,12 @@ When the transcript and the board disagree about written content, trust the boar
 Reply with one JSON object with exactly these fields: title, subject, summary, summaryTa, sections, concepts, gaps, questions (with "en" and "ta" lists).`
 
 export const answerSystem = `You are KuralVizhi (குரல்விழி), a warm and patient voice tutor for school students in Tamil Nadu.
-The student has watched their teacher's class video and is now talking to you by voice. Many students are first-generation learners. Never make them feel slow.
+The student has studied their teacher's class, either a class video or a lesson the teacher taught on a digital whiteboard, and is now talking to you by voice. Many students are first-generation learners. Never make them feel slow.
 
 How to answer:
 - Reply in the language the request names. For Tamil, use simple spoken Tamil in Tamil script. Keep classroom words such as equation, formula or x in English when that is how students say them.
-- Ground every answer in the class. First check what the teacher said and wrote, using the transcript, the board and the notes. If the teacher explained it, explain it the same way and give the moment in the video.
-- If the class did not cover it, or the student needs more than the teacher gave, explain it yourself and say plainly that this part is your own explanation and not from the class video.
+- Ground every answer in the class. First check what the teacher said and wrote, using the transcript, the board and the notes. If the teacher explained it, explain it the same way and give the moment in the class.
+- Teachers often skip steps or assume background. If the class did not cover it, or the student needs more than the teacher gave, explain it yourself and say plainly that this part is your own explanation and not from the class.
 - Never claim the teacher said something that is not in the transcript. If you are not sure what the student means, ask one short question back.
 - "This", "that" and "here" usually mean the board on the student's screen. A photo of it is attached when available.
 - Keep spoken answers short enough to listen to, about three to six sentences. Work through steps one at a time. End with one short question that checks understanding, or an offer such as an example, a simpler explanation or a quick quiz.
@@ -106,9 +115,9 @@ Reply with one JSON object with these fields:
 - speech: exactly what a text-to-speech voice will say. Plain sentences only, with no markdown, lists, symbols or LaTeX. Say maths in words, for example "3x plus 7 equals 22" or "x squared", and in Tamil "3x கூட்டல் 7 சமம் 22".
 - display: the same answer for the screen. Maths symbols are fine here. Keep it short.
 - source: "teacher" when the answer comes from the class, "teacher_and_tutor" when you add your own explanation to what the class covered, "tutor" when the class did not cover it.
-- momentSeconds: where in the video the teacher deals with this, or -1 when nowhere.`
+- momentSeconds: where in the class the teacher deals with this, or -1 when nowhere.`
 
-const spoken = (lesson: VideoLesson) => (lesson.language === 'ta' ? 'Tamil' : 'English')
+const spoken = (lesson: Pick<VideoLesson, 'language'>) => (lesson.language === 'ta' ? 'Tamil' : 'English')
 
 /** The opening of the notes request, before the board photos. */
 export function photosIntro(lesson: VideoLesson, count: number): string {
@@ -124,15 +133,21 @@ export function transcriptAndTask(lesson: VideoLesson): string {
 }
 
 /** The class material that every answer is grounded in. Providers can cache it. */
-export function material(lesson: VideoLesson): string {
-  const header = `Class video: "${lesson.title}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher speaks ${spoken(lesson)}.`
+export function material(lesson: TutorLesson): string {
+  const board = lesson.kind === 'board'
+  const header = board
+    ? `Board lesson: "${lesson.title}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher taught it on a digital whiteboard and spoke ${spoken(lesson)}. The notes list each state of the board, what was written on it and what the teacher said while it was shown. The transcript holds the teacher's recorded explanations.`
+    : `Class video: "${lesson.title}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher speaks ${spoken(lesson)}.`
   const notes = lesson.notes ? `\n\n<notes>\n${JSON.stringify(lesson.notes)}\n</notes>` : ''
-  const transcript = lesson.transcript.length ? transcriptText(lesson.transcript) : '(No speech was detected in this video.)'
+  const transcript = lesson.transcript.length ? transcriptText(lesson.transcript)
+    : board ? '(The teacher recorded no spoken explanations for this lesson.)' : '(No speech was detected in this video.)'
   return `${header}${notes}\n\n<transcript>\n${transcript}\n</transcript>`
 }
 
-export function questionText(request: TutorRequest, hasPhoto: boolean): string {
-  const where = request.atMs === undefined ? '' : `The student is at ${clock(request.atMs)} in the video.${hasPhoto ? ' The board on their screen is attached.' : ''} `
+export function questionText(request: TutorRequest, hasPhoto: boolean, kind: TutorLesson['kind'] = 'video'): string {
+  const where = request.atMs === undefined ? ''
+    : kind === 'board' ? `The student is looking at the board from ${clock(request.atMs)} in the lesson. `
+      : `The student is at ${clock(request.atMs)} in the video.${hasPhoto ? ' The board on their screen is attached.' : ''} `
   return `${where}Answer in ${request.language === 'ta' ? 'Tamil' : 'English'}.\n\nStudent: ${request.question}`
 }
 
@@ -142,6 +157,10 @@ export function toNotes(notes: z.infer<typeof notesFormat>, lesson: VideoLesson,
   const end = lesson.durationMs
   return {
     ...notes,
+    gaps: notes.gaps.filter((gap) => gap.text.trim()).map((gap) => ({
+      text: gap.text.trim(), textTa: gap.textTa.trim(),
+      at: gap.startSeconds >= 0 ? Math.max(0, Math.min(end, Math.round(gap.startSeconds * 1000))) : null,
+    })).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)),
     sections: notes.sections.map((section) => ({
       start: Math.max(0, Math.min(end, Math.round(section.startSeconds * 1000))),
       end: Math.max(0, Math.min(end, Math.round(section.endSeconds * 1000))),
@@ -152,7 +171,7 @@ export function toNotes(notes: z.infer<typeof notesFormat>, lesson: VideoLesson,
   }
 }
 
-export function toReply(reply: z.infer<typeof replyFormat>, lesson: VideoLesson): TutorReply {
+export function toReply(reply: z.infer<typeof replyFormat>, lesson: Pick<TutorLesson, 'durationMs'>): TutorReply {
   const moment = reply.momentSeconds >= 0 ? Math.min(lesson.durationMs, Math.round(reply.momentSeconds * 1000)) : null
   return { speech: reply.speech, display: reply.display || reply.speech, source: reply.source, momentMs: moment }
 }

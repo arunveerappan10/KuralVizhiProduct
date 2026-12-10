@@ -68,6 +68,8 @@ export interface SentQuestion {
   question: string
   reason: 'unanswered' | 'student'
   state: 'sending' | 'sent' | 'failed'
+  /** KuralVizhi's explanation, sent along so the teacher can check it. */
+  aiAnswer?: string
   doubt?: DoubtView
   error?: string
 }
@@ -88,17 +90,30 @@ export function SentNotice({ sent, language, onRetry }: { sent: SentQuestion; la
       {sent.state === 'sending' || !sent.doubt ? <LoaderCircle size={16} /> : <Send size={16} />}
       <span>{sent.state === 'sending' || !sent.doubt
         ? (tamil ? 'உங்கள் கேள்வியை ஆசிரியருக்கு அனுப்புகிறது…' : 'Sending your question to your teacher…')
-        : tamil ? `${teachersOf(sent.doubt, true)} அவர்களுக்கு உங்கள் கேள்வி அனுப்பப்பட்டது. பதில் இந்தப் பக்கத்திலும் உங்கள் பாடங்கள் பக்கத்திலும் தோன்றும்.`
-          : `Sent to ${teachersOf(sent.doubt, false)}. The answer will appear on this page and on your lessons page.`}</span>
+        : sent.aiAnswer
+          ? (tamil ? `${teachersOf(sent.doubt, true)} அவர்களும் உங்கள் கேள்வியையும் இந்த விளக்கத்தையும் பார்த்து, சரிபார்ப்பார். அவரது பதில் இந்தப் பக்கத்திலும் உங்கள் பாடங்கள் பக்கத்திலும் தோன்றும்.`
+            : `${capitalised(teachersOf(sent.doubt, false))} will also see your question and this explanation, and can check it. Their reply will appear on this page and on your lessons page.`)
+          : tamil ? `${teachersOf(sent.doubt, true)} அவர்களுக்கு உங்கள் கேள்வி அனுப்பப்பட்டது. பதில் இந்தப் பக்கத்திலும் உங்கள் பாடங்கள் பக்கத்திலும் தோன்றும்.`
+            : `Sent to ${teachersOf(sent.doubt, false)}. The answer will appear on this page and on your lessons page.`}</span>
     </p>
   )
 }
+
+const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** The teacher's reply, read aloud in the student's language. The question and answer keep their own language. */
 export function answerSpeech(doubt: DoubtView, language: Language): SpeechPart[] {
   const tamil = language === 'ta'
   const teacher = (tamil ? doubt.teacherNameTa : doubt.teacherName) ?? (tamil ? 'உங்கள் ஆசிரியர்' : 'Your teacher')
   const question: SpeechPart = { text: doubt.question, language: doubt.language }
+  if (doubt.status === 'answered' && doubt.confirmed) {
+    return [
+      { text: tamil ? `${teacher} குரல்விழியின் விளக்கத்தைச் சரிபார்த்து, அது சரி என்று உறுதிசெய்துள்ளார். நீங்கள் கேட்டது:` : `${teacher} checked KuralVizhi's explanation and confirmed it. You asked:`, language },
+      question,
+      { text: tamil ? 'விளக்கம்:' : 'The explanation:', language },
+      { text: doubt.answer ?? '', language: textLanguage(doubt.answer ?? '') },
+    ]
+  }
   if (doubt.status === 'closed') {
     return [{ text: tamil ? `${teacher} இந்தக் கேள்வியைப் பதில் இல்லாமல் மூடிவிட்டார்:` : `${teacher} closed this question without an answer:`, language }, question]
   }
@@ -212,14 +227,23 @@ export default function MyQuestions({ doubts, language, lessonId, speakingId, on
                   {doubt.status === 'open' ? <Clock3 size={14} /> : <CheckCircle2 size={14} />}
                   {doubt.status === 'open' ? t(`Waiting for ${teachersOf(doubt, false)}`, `${teachersOf(doubt, true)} பதிலுக்காகக் காத்திருக்கிறது`)
                     : doubt.status === 'closed' ? t('Closed by your teacher', 'ஆசிரியர் மூடிவிட்டார்')
-                      : isNew ? t('New answer', 'புதிய பதில்') : t('Answered', 'பதில் கிடைத்தது')}
+                      : doubt.confirmed ? (isNew ? t('New · checked by your teacher', 'புதிது · ஆசிரியர் சரிபார்த்தார்') : t('Checked by your teacher', 'ஆசிரியர் சரிபார்த்தார்'))
+                        : isNew ? t('New answer', 'புதிய பதில்') : t('Answered', 'பதில் கிடைத்தது')}
                 </span>
                 {!lessonId && <span className="mq-lesson">{doubt.lessonTitle}</span>}
               </div>
               <p className="mq-question" lang={doubt.language}>“{doubt.question}”</p>
+              {doubt.status === 'open' && doubt.aiAnswer && (
+                <div className="mq-answer mq-ai">
+                  <span>{t('KuralVizhi explained', 'குரல்விழி விளக்கியது')}</span>
+                  <p lang={textLanguage(doubt.aiAnswer)}>{doubt.aiAnswer}</p>
+                </div>
+              )}
               {doubt.status === 'answered' && (
                 <div className="mq-answer">
-                  <span>{tamil ? `${teacher} · ${ago(doubt.answeredAt ?? doubt.askedAt, true)}` : `${teacher} · ${ago(doubt.answeredAt ?? doubt.askedAt, false)}`}</span>
+                  <span>{doubt.confirmed
+                    ? t(`${teacher} checked KuralVizhi's explanation · ${ago(doubt.answeredAt ?? doubt.askedAt, false)}`, `${teacher} குரல்விழியின் விளக்கத்தைச் சரிபார்த்தார் · ${ago(doubt.answeredAt ?? doubt.askedAt, true)}`)
+                    : tamil ? `${teacher} · ${ago(doubt.answeredAt ?? doubt.askedAt, true)}` : `${teacher} · ${ago(doubt.answeredAt ?? doubt.askedAt, false)}`}</span>
                   <p lang={textLanguage(doubt.answer ?? '')}>{doubt.answer}</p>
                 </div>
               )}

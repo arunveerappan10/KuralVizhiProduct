@@ -4,14 +4,14 @@ import {
   Camera, Clock3, Crosshair, FileQuestion, Layers3, Link2, LoaderCircle, MessageCircle, Mic,
   Monitor, RotateCcw, Send, Square, Volume2,
 } from 'lucide-react'
-import { listLessons } from '../api'
+import { askLesson, listLessons } from '../api'
 import { listVideos } from '../videoApi'
 import VideoLessonPage from './VideoLessonPage'
 import Board from '../components/Board'
 import type { Account } from '../auth/accounts'
 import {
   askQuestion, formatTime, isVideoLessonId, parseVoiceCommand, sessionTime, worthSending,
-  type BoardSnapshot, type VideoLesson, type EvidenceReference, type Lesson, type SpeechSegment,
+  type BoardSnapshot, type VideoLesson, type EvidenceReference, type Lesson, type SpeechSegment, type TutorReply, type TutorTurn,
 } from '../core'
 import { normalize, previousStep } from '../core/matching'
 import LessonLibrary, { demoSubject, demoTitle, LanguageSwitch, type Language } from './LessonLibrary'
@@ -51,6 +51,17 @@ function suggestionsFor(lesson: Lesson, tamil: boolean): string[] {
 interface Reply {
   text: string
   evidence: EvidenceReference | null
+  /** The AI tutor's explanation, when the lesson's saved explanations did not answer the question. */
+  tutor?: TutorReply
+  /** The AI tutor is preparing an explanation. */
+  thinking?: boolean
+}
+
+/** Where an AI explanation came from, as students see it in a board lesson. */
+const tutorSources = {
+  teacher: { en: 'From your lesson', ta: 'உங்கள் பாடத்திலிருந்து' },
+  teacher_and_tutor: { en: 'Lesson + KuralVizhi explanation', ta: 'பாடம் + குரல்விழி விளக்கம்' },
+  tutor: { en: 'KuralVizhi’s own explanation · not in the lesson', ta: 'குரல்விழியின் சொந்த விளக்கம் · பாடத்தில் இல்லை' },
 }
 
 // Authored descriptions correspond to the objects in the two bilingual sample lessons.
@@ -124,6 +135,10 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
   const [audioPlaying, setAudioPlaying] = useState(false)
   const [sent, setSent] = useState<SentQuestion | null>(null)
   const greeted = useRef(false)
+  // Set when the server has no AI tutor, so later questions do not ask for one.
+  const tutorOff = useRef(false)
+  // Recent questions and AI explanations, so follow-up questions have context.
+  const tutorHistory = useRef<TutorTurn[]>([])
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const resultRef = useRef<HTMLElement | null>(null)
   const boardRef = useRef<HTMLElement | null>(null)
@@ -150,12 +165,14 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
   const explanationLanguage = tamil && segment?.translationTa ? 'ta' : segment?.language
   const suggestions = suggestionsFor(lesson, tamil)
   const boardLabel = (item: BoardSnapshot) => tamil && lesson.isDemo ? tamilBoards[item.id]?.title ?? item.label : item.label
-  const answerMissing = reply && !reply.evidence
+  const tutorAnswer = reply?.tutor
+  const thinking = Boolean(reply?.thinking)
+  const answerMissing = reply && !reply.evidence && !tutorAnswer && !thinking
   const previousUnavailable = answerMissing && step === 0 && previousStep(normalize(reply.text))
   const firstBoardMessage = tamil ? 'இது முதல் பலகைப் பதிவு. இதற்கு முந்தைய பதிவு எதுவும் இல்லை.' : 'You are viewing the first saved board state. There is no earlier step to retrieve.'
   const notFoundMessage = tamil ? 'இந்தக் கேள்விக்கான விளக்கம் இப்பாடத்தில் கிடைக்கவில்லை.' : 'No explanation for this question was found in the saved lesson evidence.'
   const missingMessage = previousUnavailable ? firstBoardMessage : notFoundMessage
-  const responseText = answerMissing ? missingMessage : explanation
+  const responseText = thinking ? '' : tutorAnswer ? tutorAnswer.speech : answerMissing ? missingMessage : explanation
   const title = demoTitle(lesson, tamil)
   const phrase = (en: string, ta: string): SpeechPart => ({ text: tamil ? ta : en, language })
   const record = useStudyRecord(lesson.id, recordActivity)
@@ -172,7 +189,8 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
     voice,
     onUtterance: handleUtterance,
     onText: (text) => setQuestion(text.slice(0, 600)),
-    paused: audioPlaying,
+    // The microphone stays closed while the teacher's recording plays or the AI tutor is thinking.
+    paused: audioPlaying || thinking,
     silenceNotice: [phrase('I did not hear anything, so I have stopped listening. Press Start talking when you are ready.',
       'எதுவும் கேட்கவில்லை, அதனால் கேட்பதை நிறுத்திவிட்டேன். தயாரானதும் ‘பேசத் தொடங்கு’ பொத்தானை அழுத்துங்கள்.')],
   })
@@ -182,16 +200,65 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
   const sendingPhrase = () => phrase('I am sending your question to your teacher. The answer will appear on this page.',
     'உங்கள் கேள்வியை உங்கள் ஆசிரியருக்கு அனுப்புகிறேன். பதில் இந்தப் பக்கத்தில் தோன்றும்.')
 
-  /** Sends a question to the student's teachers, with the board moment the student was looking at. */
-  async function sendToTeacher(text: string, reason: 'unanswered' | 'student') {
+  /**
+   * Sends a question to the student's teachers, with the board moment the student was looking at and, when the
+   * AI tutor explained it, that explanation for the teacher to check.
+   */
+  async function sendToTeacher(text: string, reason: 'unanswered' | 'student', aiAnswer?: string, atMs = snapshot?.at) {
     if (!doubts.enabled) return
-    setSent({ question: text, reason, state: 'sending' })
+    setSent({ question: text, reason, state: 'sending', ...(aiAnswer ? { aiAnswer } : {}) })
     try {
-      const doubt = await doubts.send({ lessonId: lesson.id, question: text, language, reason, ...(snapshot ? { atMs: snapshot.at } : {}) })
-      setSent((current) => (current?.question === text ? { question: text, reason, state: 'sent', doubt } : current))
+      const doubt = await doubts.send({ lessonId: lesson.id, question: text, language, reason, ...(atMs !== undefined ? { atMs } : {}), ...(aiAnswer ? { aiAnswer } : {}) })
+      setSent((current) => (current?.question === text ? { ...current, state: 'sent', doubt } : current))
     } catch (problem) {
       const error = problem instanceof Error ? problem.message : undefined
-      setSent((current) => (current?.question === text ? { question: text, reason, state: 'failed', error } : current))
+      setSent((current) => (current?.question === text ? { ...current, state: 'failed', error } : current))
+    }
+  }
+
+  /** Shows the board state at a moment of the lesson, with the explanation the teacher gave then. */
+  function showMoment(ms: number) {
+    let index = 0
+    lesson.snapshots.forEach((item, position) => { if (item.at <= ms) index = position })
+    resetPlayback()
+    setStep(index)
+    const near = segmentsOn(lesson, index)
+    const chosen = near.find((item) => item.start <= ms && ms <= item.end) ?? near.find((item) => item.start >= ms) ?? near[near.length - 1]
+    setActiveSegmentId(chosen?.id ?? '')
+  }
+
+  /**
+   * The lesson's saved explanations do not answer this question, so the AI tutor explains it from the lesson's
+   * board and the teacher's words. Without an AI tutor, the student is told the lesson has no answer.
+   * Either way the question goes to the teacher.
+   */
+  async function explainWithTutor(text: string, toTeacher: boolean) {
+    const atMs = snapshot?.at
+    const notFound = () => {
+      setReply((current) => (current?.text === text ? { text, evidence: null } : current))
+      if (toTeacher) void sendToTeacher(text, 'unanswered', undefined, atMs)
+      if (conversation.isActive()) conversation.say([{ text: notFoundMessage, language }, toTeacher ? sendingPhrase()
+        : phrase('Try another question, or say help.', 'வேறு கேள்வி கேளுங்கள், அல்லது ‘உதவி’ என்று சொல்லுங்கள்.')])
+    }
+    if (tutorOff.current) {
+      notFound()
+      return
+    }
+    setReply({ text, evidence: null, thinking: true })
+    if (conversation.isActive()) conversation.say([phrase('Let me check.', 'ஒரு நிமிடம், பார்க்கிறேன்.')])
+    const answer = await askLesson(lesson.id, { question: text, language, history: tutorHistory.current.slice(-6), ...(atMs !== undefined ? { atMs } : {}) })
+    if (answer === 'off') tutorOff.current = true
+    if (answer === 'off' || answer === 'failed') {
+      notFound()
+      return
+    }
+    tutorHistory.current = [...tutorHistory.current, { role: 'student' as const, text }, { role: 'tutor' as const, text: answer.speech }].slice(-12)
+    setReply((current) => (current?.text === text ? { text, evidence: null, tutor: answer } : current))
+    if (answer.momentMs !== null) showMoment(answer.momentMs)
+    if (toTeacher) void sendToTeacher(text, 'unanswered', answer.display || answer.speech, atMs)
+    if (conversation.isActive()) {
+      conversation.say([{ text: answer.speech, language },
+        ...(toTeacher ? [phrase('I have also told your teacher, so they can check it.', 'உங்கள் ஆசிரியருக்கும் தெரிவித்துள்ளேன், அவர் சரிபார்ப்பார்.')] : [])])
     }
   }
 
@@ -353,12 +420,16 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
         if (!doubts.enabled) conversation.say([phrase('Students can send their questions to their teacher from here.', 'மாணவர்கள் இங்கிருந்து தங்கள் கேள்விகளை ஆசிரியருக்கு அனுப்பலாம்.')])
         else if (!reply) conversation.say([phrase('Ask your question first. Then say ask my teacher to send it.', 'முதலில் உங்கள் கேள்வியைக் கேளுங்கள். பிறகு அதை அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்று சொல்லுங்கள்.')])
         else {
-          void sendToTeacher(reply.text, 'student')
+          void sendToTeacher(reply.text, 'student', tutorAnswer ? tutorAnswer.display || tutorAnswer.speech : undefined)
           conversation.say([sendingPhrase()])
         }
         return
       case 'answers':
         conversation.say(answersSpeech(lessonDoubts.length ? lessonDoubts : doubts.doubts, language))
+        return
+      case 'gaps':
+        conversation.say([phrase('Ask about anything that is not clear. When the lesson does not explain it, KuralVizhi explains it and tells your teacher.',
+          'புரியாத எதைப் பற்றியும் கேளுங்கள். பாடத்தில் விளக்கம் இல்லையென்றால், குரல்விழி விளக்கி, உங்கள் ஆசிரியருக்கும் தெரிவிக்கும்.')])
         return
       case 'language':
         if (command.language === language) conversation.say([languageConfirmation[language]])
@@ -399,15 +470,15 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
       setActiveSegmentId(evidence.segmentId)
       setHighlight(evidence.objectId)
       spoken = explanationParts(answered, objectLabel(evidence.snapshotId, evidence.objectId))
+    } else if (step === 0 && previousStep(normalize(text))) {
+      spoken = [{ text: firstBoardMessage, language },
+        phrase('Try another question, or say help.', 'வேறு கேள்வி கேளுங்கள், அல்லது ‘உதவி’ என்று சொல்லுங்கள்.')]
     } else {
-      const firstBoard = step === 0 && previousStep(normalize(text))
-      // A question the lesson cannot answer goes to the student's teacher.
-      const toTeacher = !firstBoard && doubts.enabled && worthSending(text)
-      spoken = [
-        { text: firstBoard ? firstBoardMessage : notFoundMessage, language },
-        toTeacher ? sendingPhrase() : phrase('Try another question, or say help.', 'வேறு கேள்வி கேளுங்கள், அல்லது ‘உதவி’ என்று சொல்லுங்கள்.'),
-      ]
-      if (toTeacher) void sendToTeacher(text, 'unanswered')
+      // The teacher's saved explanations do not answer it, so the AI tutor explains and the teacher is told.
+      setQuestion('')
+      requestAnimationFrame(() => resultRef.current?.focus({ preventScroll: false }))
+      void explainWithTutor(text, doubts.enabled && worthSending(text))
+      return
     }
     setReply({ text, evidence })
     setQuestion('')
@@ -431,8 +502,9 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
     if (!responseText) return
     audioRef.current?.pause()
     setUtterancePlayed(true)
-    conversation.say(answerMissing || !segment ? [{ text: missingMessage, language }]
-      : explanationParts(segment, boundObject ? boundObject.label : undefined))
+    conversation.say(tutorAnswer ? [{ text: tutorAnswer.speech, language }]
+      : answerMissing || !segment ? [{ text: missingMessage, language }]
+        : explanationParts(segment, boundObject ? boundObject.label : undefined))
   }
 
   function describeBoard() {
@@ -541,7 +613,14 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
             <div className="sw-panel-bar"><h2><Link2 size={18}/>{reply ? (tamil ? 'பதிலுக்கான சான்று' : 'Answer evidence') : (tamil ? 'ஆசிரியரின் விளக்கம்' : 'Teacher explanation')}</h2></div>
             <div className="sw-evidence-inner">
               {reply && <p className="sw-asked"><span>{tamil ? 'உங்கள் கேள்வி' : 'Your question'}</span>{reply.text}</p>}
-              {answerMissing ? <div className="sw-not-found"><FileQuestion size={23} /><p>{missingMessage}</p></div> :
+              {thinking ? <p className="sw-tutor-thinking" role="status"><LoaderCircle size={17} />{tamil ? 'பாடத்தில் விளக்கம் இல்லை. குரல்விழி விளக்கத்தைத் தயாரிக்கிறது…' : 'The lesson has no saved explanation for this. KuralVizhi is preparing one…'}</p> :
+                tutorAnswer ? <div className="sw-tutor-answer">
+                  <span className={'vl-source vl-source-' + tutorAnswer.source}>{tutorSources[tutorAnswer.source][language]}</span>
+                  <p lang={language}>{tutorAnswer.display || tutorAnswer.speech}</p>
+                  {tutorAnswer.momentMs !== null && <button type="button" className="sw-object" onClick={() => showMoment(tutorAnswer.momentMs!)}>
+                    <Clock3 size={14} />{tamil ? 'அந்தத் தருணத்தின் பலகையைக் காட்டு' : 'Show the board at'} {formatTime(tutorAnswer.momentMs)}</button>}
+                </div> :
+              answerMissing ? <div className="sw-not-found"><FileQuestion size={23} /><p>{missingMessage}</p></div> :
                 segment ? <>
                   {segments.length > 1 && <div className="sw-segment-nav">
                     <span>{tamil ? 'விளக்கம்' : 'Explanation'} {segmentIndex + 1} / {segments.length}</span>
@@ -561,9 +640,9 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
                   {segment.audioUrl && <div className="sw-recording"><span>{tamil ? 'ஆசிரியரின் ஒலிப்பதிவு' : 'Original teacher recording'}</span><audio key={segment.id} ref={audioRef} controls preload="none" src={segment.audioUrl} onPlay={() => { voice.stopVoice(); setAudioPlaying(true) }} onPause={() => setAudioPlaying(false)} onEnded={() => setAudioPlaying(false)} onError={() => setRecordingError(true)} aria-label={tamil ? 'ஆசிரியரின் ஒலிப்பதிவு' : 'Original teacher recording'} />{recordingError && <p>{tamil ? 'ஒலிப்பதிவை இயக்க முடியவில்லை.' : 'This recording could not be played.'}</p>}</div>}
                 </> : <p className="sw-panel-message">{tamil ? 'இந்தப் பலகைப் பதிவுக்கு விளக்கம் சேமிக்கப்படவில்லை.' : 'No teacher explanation was saved for this board state.'}</p>}
               {responseText && (voice.canSpeak ? <button type="button" className="sw-read" onClick={voice.voiceState === 'speaking' ? voice.stopVoice : readExplanation}>{voice.voiceState === 'speaking' ? <Square size={15} /> : utterancePlayed ? <RotateCcw size={15} /> : <Volume2 size={16} />}{voice.voiceState === 'speaking' ? (tamil ? 'பேச்சை நிறுத்து' : 'Stop reading') : utterancePlayed ? (tamil ? 'மீண்டும் வாசி' : 'Read again') : (tamil ? 'உரக்க வாசி' : 'Read aloud')}</button> : <p className="sw-type-hint">{tamil ? 'குரல் வாசிப்பு இங்கே கிடைக்கவில்லை.' : 'Read-aloud is unavailable in this browser.'}</p>)}
-              {reply && sent?.question === reply.text && <SentNotice sent={sent} language={language} onRetry={() => void sendToTeacher(sent.question, sent.reason)} />}
-              {reply && doubts.enabled && sent?.question !== reply.text && (
-                <button type="button" className="mq-ask" onClick={() => void sendToTeacher(reply.text, 'student')}>
+              {reply && sent?.question === reply.text && <SentNotice sent={sent} language={language} onRetry={() => void sendToTeacher(sent.question, sent.reason, sent.aiAnswer)} />}
+              {reply && !thinking && doubts.enabled && sent?.question !== reply.text && (
+                <button type="button" className="mq-ask" onClick={() => void sendToTeacher(reply.text, 'student', tutorAnswer ? tutorAnswer.display || tutorAnswer.speech : undefined)}>
                   <Send size={14} />{tamil ? 'புரியவில்லையா? ஆசிரியரிடம் கேள்' : 'Still unsure? Ask my teacher'}
                 </button>
               )}

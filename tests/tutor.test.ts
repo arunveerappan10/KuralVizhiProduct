@@ -121,7 +121,7 @@ const spokenReply = { speech: 'We subtract seven.', display: 'Subtract 7.', sour
 
 test('Gemini answers with the class material, alternating turns, the board photo and a JSON schema', async () => {
   const { sent, fetch } = scriptedHttp([geminiText(spokenReply)])
-  const reply = await geminiTutor('free-key', fetch).answer({ ...lesson, status: 'ready' }, {
+  const reply = await geminiTutor('free-key', fetch).answer(lesson, {
     question: 'Why seven?', language: 'en', atMs: 41_000,
     history: [{ role: 'student', text: 'Hi' }, { role: 'tutor', text: 'Hello' }, { role: 'student', text: 'What is x?' }],
   }, photo('f02'))

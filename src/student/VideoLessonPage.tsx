@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowUp, BookOpenText, Clock3, ListVideo, LoaderCircle, Mic, Play, Send, Sparkles, Square, Video } from 'lucide-react'
+import { ArrowLeft, ArrowUp, BookOpenText, Clock3, Lightbulb, ListVideo, LoaderCircle, Mic, Play, Send, Sparkles, Square, Video } from 'lucide-react'
 import {
   clock, frameAt, parseVoiceCommand, sectionAt, spokenClock, worthSending,
-  type Language, type TutorReply, type TutorTurn, type VideoLesson,
+  type Language, type SkippedStep, type TutorReply, type TutorTurn, type VideoLesson,
 } from '../core'
+import { normalize } from '../core/matching'
 import { askVideo, frameUrl, videoUrl } from '../videoApi'
 import { useStudyRecord } from './useStudyRecord'
 import { LanguageSwitch } from './LessonLibrary'
@@ -26,6 +27,12 @@ const sourceLabels = {
   teacher_and_tutor: { en: 'Class + KuralVizhi explanation', ta: 'வகுப்பு + குரல்விழி விளக்கம்' },
   tutor: { en: 'KuralVizhi’s own explanation · not in the video', ta: 'குரல்விழியின் சொந்த விளக்கம் · வீடியோவில் இல்லை' },
 }
+
+/** A student agreeing to hear the skipped step explained. */
+const agreeing = /^(?:yes|yeah|yes please|ok|okay|sure|explain|explain it|explain that|explain this|please explain|ஆம்|ஆமாம்|சரி|விளக்கு\S*)$/u
+
+/** How long after a skipped step the offer to explain it stays relevant while the video plays. */
+const offerWindowMs = 20_000
 
 /** A class video with a voice tutor. Pausing the video is how a student raises a hand. */
 export default function VideoLessonPage({ lesson, language, recordActivity = false, doubts, onLanguage, onReturn }: {
@@ -63,6 +70,12 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
   const sections = notes?.sections ?? []
   const current = sectionAt(sections, second * 1000)
   const questions = (tamil ? notes?.questions.ta : notes?.questions.en)?.slice(0, 4) ?? []
+  // Steps the teacher skipped, as the AI tutor noticed them. The tutor offers to explain each one as the video reaches it.
+  const gaps = notes?.gaps ?? []
+  const [offer, setOffer] = useState<SkippedStep | null>(null)
+  const offered = useRef(new Set<SkippedStep>())
+  const gapText = (gap: SkippedStep) => (tamil && gap.textTa ? gap.textTa : gap.text)
+  const gapLanguage = (gap: SkippedStep): Language => (tamil && gap.textTa ? 'ta' : 'en')
 
   const conversation = useConversation({
     voice,
@@ -77,18 +90,47 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
   const sendingPhrase = () => phrase('I am sending your question to your teacher. The answer will appear on this page.',
     'உங்கள் கேள்வியை உங்கள் ஆசிரியருக்கு அனுப்புகிறேன். பதில் இந்தப் பக்கத்தில் தோன்றும்.')
 
-  /** Sends a question to the student's teachers, with the moment in the video the student was watching. */
-  async function sendToTeacher(question: string, reason: 'unanswered' | 'student') {
+  /**
+   * Sends a question to the student's teachers, with the moment in the video the student was watching and, when the
+   * AI tutor answered it, that answer for the teacher to check.
+   */
+  async function sendToTeacher(question: string, reason: 'unanswered' | 'student', aiAnswer?: string) {
     if (!doubts?.enabled) return
     const atMs = Math.round((video.current?.currentTime ?? 0) * 1000)
-    setSent((items) => ({ ...items, [question]: { question, reason, state: 'sending' } }))
+    const base: SentQuestion = { question, reason, state: 'sending', ...(aiAnswer ? { aiAnswer } : {}) }
+    setSent((items) => ({ ...items, [question]: base }))
     try {
-      const doubt = await doubts.send({ lessonId: lesson.id, question, language, atMs, reason })
-      setSent((items) => ({ ...items, [question]: { question, reason, state: 'sent', doubt } }))
+      const doubt = await doubts.send({ lessonId: lesson.id, question, language, atMs, reason, ...(aiAnswer ? { aiAnswer } : {}) })
+      setSent((items) => ({ ...items, [question]: { ...base, state: 'sent', doubt } }))
     } catch (problem) {
       const error = problem instanceof Error ? problem.message : undefined
-      setSent((items) => ({ ...items, [question]: { question, reason, state: 'failed', error } }))
+      setSent((items) => ({ ...items, [question]: { ...base, state: 'failed', error } }))
     }
+  }
+
+  /** Asks the tutor to explain a step the teacher skipped. */
+  function explainGap(gap: SkippedStep) {
+    setOffer(null)
+    offered.current.add(gap)
+    const shown = tamil ? `விடுபட்ட படியை விளக்குங்கள்: ${gapText(gap)}` : `Explain the step my teacher skipped: ${gap.text}`
+    const question = tamil
+      ? `வகுப்பில் ஆசிரியர் இந்தப் படியை விளக்கவில்லை: “${gapText(gap)}”. இதை எனக்கு விளக்குங்கள்.`
+      : `My teacher did not explain this step in the class: “${gap.text}”. Please explain it to me.`
+    void ask(question, shown, true)
+  }
+
+  /** The skipped steps, read aloud. The first one is then offered, so "yes" explains it. */
+  function gapsSpeech(): SpeechPart[] {
+    if (!gaps.length) {
+      return [phrase('KuralVizhi did not find any skipped steps in this class. Ask about anything that is not clear.',
+        'இந்த வகுப்பில் விடுபட்ட படிகள் எதுவும் குரல்விழிக்குத் தெரியவில்லை. புரியாத எதைப் பற்றியும் கேளுங்கள்.')]
+    }
+    setOffer(gaps[0])
+    return [
+      phrase(`Your teacher skipped ${gaps.length} ${gaps.length === 1 ? 'step' : 'steps'}.`, `ஆசிரியர் ${gaps.length} படிகளை விளக்காமல் விட்டுவிட்டார்.`),
+      ...gaps.slice(0, 5).map((gap, index): SpeechPart => ({ text: `${index + 1}. ${gapText(gap)}.`, language: gapLanguage(gap) })),
+      phrase('Shall I explain the first one? Say yes, or ask about any of them.', 'முதலாவதை விளக்கட்டுமா? ஆம் என்று சொல்லுங்கள், அல்லது அவற்றில் எதைப் பற்றியும் கேளுங்கள்.'),
+    ]
   }
 
   function greeting(): SpeechPart[] {
@@ -97,8 +139,8 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
   }
 
   function help(): SpeechPart[] {
-    return [phrase('Ask any question about the class. You can also say: summary, quiz me, explain it more simply, next part, play it, Tamil, or stop. To ask while the video plays, pause it.',
-      'வகுப்பைப் பற்றி எந்தக் கேள்வியும் கேட்கலாம். சுருக்கம் சொல்லு, என்னைச் சோதி, எளிமையாகச் சொல்லு, அடுத்த பகுதி, காட்டு, ஆங்கிலம், நிறுத்து என்றும் சொல்லலாம். வீடியோ ஓடும்போது கேட்க, அதை நிறுத்துங்கள்.')]
+    return [phrase('Ask any question about the class. You can also say: summary, quiz me, explain it more simply, what did my teacher skip, next part, play it, Tamil, or stop. To ask while the video plays, pause it.',
+      'வகுப்பைப் பற்றி எந்தக் கேள்வியும் கேட்கலாம். சுருக்கம் சொல்லு, என்னைச் சோதி, எளிமையாகச் சொல்லு, விடுபட்ட படிகள், அடுத்த பகுதி, காட்டு, ஆங்கிலம், நிறுத்து என்றும் சொல்லலாம். வீடியோ ஓடும்போது கேட்க, அதை நிறுத்துங்கள்.')]
   }
 
   // Opening the lesson is the student's go-ahead, so the tutor starts talking straight away.
@@ -151,7 +193,8 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
       `பகுதி ${target + 1}, மொத்தம் ${sections.length}: ${part.titleTa}. காட்டு என்று சொன்னால் இந்தப் பகுதியைப் பார்க்கலாம்.`)])
   }
 
-  async function ask(question: string, shown = question) {
+  /** Asks the tutor. `shown` is what the conversation shows and the school sees, when it differs from the request. */
+  async function ask(question: string, shown = question, aboutSkippedStep = false) {
     const element = video.current
     if (element && !element.paused) {
       quietPause.current = true
@@ -159,23 +202,23 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
     }
     const history: TutorTurn[] = turns.slice(-12).map((turn) => ({ role: turn.role, text: turn.reply?.speech ?? turn.text }))
     addTurn({ role: 'student', text: shown })
-    record.asked(question)
+    record.asked(shown)
     setThinking(true)
     conversation.say([phrase('Let me check.', 'ஒரு நிமிடம், பார்க்கிறேன்.')])
     try {
       const reply = await askVideo(lesson.id, { question, language, history, atMs: Math.round((element?.currentTime ?? 0) * 1000) })
-      addTurn({ role: 'tutor', text: reply.display || reply.speech, reply, question })
+      addTurn({ role: 'tutor', text: reply.display || reply.speech, reply, question: shown })
       if (reply.momentMs !== null) {
         lastMoment.current = reply.momentMs
         seek(reply.momentMs)
       }
       // Nothing in the class answers it, so the question goes to the student's teacher.
-      const toTeacher = Boolean(reply.unanswered) && canAskTeacher && worthSending(question)
-      const offer = toTeacher ? [sendingPhrase()]
+      const toTeacher = Boolean(reply.unanswered) && canAskTeacher && worthSending(question) && !aboutSkippedStep
+      const follow = toTeacher ? [sendingPhrase()]
         : reply.momentMs !== null && reply.source !== 'tutor'
           ? [phrase('Say play it to watch your teacher explain this.', 'ஆசிரியர் விளக்குவதைப் பார்க்க, காட்டு என்று சொல்லுங்கள்.')] : []
       setThinking(false)
-      conversation.say([{ text: reply.speech, language }, ...offer])
+      conversation.say([{ text: reply.speech, language }, ...follow])
       if (toTeacher) void sendToTeacher(question, 'unanswered')
     } catch {
       setThinking(false)
@@ -187,6 +230,11 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
 
   function handleUtterance(text: string) {
     setHeard('')
+    // The tutor offered to explain a skipped step, and the student agreed.
+    if (offer && agreeing.test(normalize(text))) {
+      explainGap(offer)
+      return
+    }
     const command = parseVoiceCommand(text)
     switch (command?.kind) {
       case 'stop':
@@ -212,15 +260,18 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
         playClip()
         return
       case 'teacher': {
-        const last = [...turns].reverse().find((turn) => turn.role === 'student')?.text
+        const last = [...turns].reverse().find((turn) => turn.role === 'tutor' && turn.question)
         if (!canAskTeacher) conversation.say([phrase('Students can send their questions to their teacher from here.', 'மாணவர்கள் இங்கிருந்து தங்கள் கேள்விகளை ஆசிரியருக்கு அனுப்பலாம்.')])
-        else if (!last) conversation.say([phrase('Ask your question first. Then say ask my teacher to send it.', 'முதலில் உங்கள் கேள்வியைக் கேளுங்கள். பிறகு அதை அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்று சொல்லுங்கள்.')])
+        else if (!last?.question) conversation.say([phrase('Ask your question first. Then say ask my teacher to send it.', 'முதலில் உங்கள் கேள்வியைக் கேளுங்கள். பிறகு அதை அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்று சொல்லுங்கள்.')])
         else {
-          void sendToTeacher(last, 'student')
+          void sendToTeacher(last.question, 'student', last.reply && !last.reply.unanswered ? last.reply.display || last.reply.speech : undefined)
           conversation.say([sendingPhrase()])
         }
         return
       }
+      case 'gaps':
+        conversation.say(gapsSpeech())
+        return
       case 'answers':
         if (doubts?.enabled) {
           const own = doubts.doubts.filter((doubt) => doubt.lessonId === lesson.id)
@@ -254,9 +305,15 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
     const prompt = ended
       ? phrase('That is the end of the class. Ask me anything about it, or say quiz me.', 'வகுப்பு முடிந்தது. எதை வேண்டுமானாலும் கேளுங்கள், அல்லது என்னைச் சோதி என்று சொல்லுங்கள்.')
       : phrase(`Paused at ${spokenClock(at, 'en')}. What would you like to ask?`, `${spokenClock(at, 'ta')}-இல் நிறுத்தியுள்ளேன். என்ன கேட்க வேண்டும்?`)
+    // Pausing just after a skipped step: offer to explain it.
+    const parts: SpeechPart[] = !ended && offer ? [
+      phrase(`Paused at ${spokenClock(at, 'en')}. Your teacher skipped a step here:`, `${spokenClock(at, 'ta')}-இல் நிறுத்தியுள்ளேன். ஆசிரியர் இங்கே ஒரு படியை விளக்காமல் விட்டுவிட்டார்:`),
+      { text: gapText(offer) + '.', language: gapLanguage(offer) },
+      phrase('Say explain it, or ask your question.', '‘விளக்கு’ என்று சொல்லுங்கள், அல்லது உங்கள் கேள்வியைக் கேளுங்கள்.'),
+    ] : [prompt]
     // Pausing is a raised hand: start the conversation if it is not already on.
-    if (conversation.talking) conversation.say([prompt])
-    else if (voice.canListen) conversation.start([prompt])
+    if (conversation.talking) conversation.say(parts)
+    else if (voice.canListen) conversation.start(parts)
   }
 
   function onTimeUpdate() {
@@ -268,6 +325,16 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
     if (!element.paused && previous !== null && now > previous && now - previous < 2) record.progress((now - previous) * 1000, now * 1000)
     watchedUpTo.current = element.paused ? null : now
     if (Math.floor(now) !== second) setSecond(Math.floor(now))
+    // The class reached a step the teacher skipped: offer to explain it, once. The offer goes when the video moves on.
+    const ms = now * 1000
+    if (offer && offer.at !== null && (ms < offer.at || ms - offer.at >= offerWindowMs)) setOffer(null)
+    if (!element.paused) {
+      const reached = gaps.find((gap) => gap.at !== null && gap.at <= ms && ms - gap.at < offerWindowMs && !offered.current.has(gap))
+      if (reached) {
+        offered.current.add(reached)
+        setOffer(reached)
+      }
+    }
     if (clipEnd.current !== null && now * 1000 >= clipEnd.current) {
       clipEnd.current = null
       element.pause()
@@ -313,6 +380,19 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
               onSeeked={() => setSecond(Math.floor(video.current?.currentTime ?? 0))} />
           </div>
           {current && <p className="vl-now"><strong>{t('Now', 'இப்போது')}:</strong> {tamil ? current.titleTa : current.title}{current.board && <span className="vl-board-text">{current.board}</span>}</p>}
+          {offer && (
+            <div className="vl-gap-offer" role="status">
+              <Lightbulb size={20} aria-hidden="true" />
+              <div>
+                <strong>{t('Your teacher skipped a step here', 'ஆசிரியர் இங்கே ஒரு படியை விளக்காமல் விட்டுவிட்டார்')}</strong>
+                <p lang={gapLanguage(offer)}>{gapText(offer)}</p>
+              </div>
+              <div className="vl-gap-actions">
+                <button type="button" className="vl-gap-explain" disabled={thinking} onClick={() => explainGap(offer)}><Sparkles size={15} />{t('Explain this', 'இதை விளக்கு')}</button>
+                <button type="button" className="vl-gap-later" onClick={() => setOffer(null)}>{t('Not now', 'இப்போது வேண்டாம்')}</button>
+              </div>
+            </div>
+          )}
         </div>
 
         <aside className="vl-tutor" aria-label={t('Voice tutor', 'குரல் ஆசிரியர்')}>
@@ -345,8 +425,9 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
                   </button>
                 )}
                 {turn.question && canAskTeacher && (sent[turn.question]
-                  ? <SentNotice sent={sent[turn.question]} language={language} onRetry={() => void sendToTeacher(turn.question!, sent[turn.question!].reason)} />
-                  : <button type="button" className="mq-ask" onClick={() => void sendToTeacher(turn.question!, 'student')}>
+                  ? <SentNotice sent={sent[turn.question]} language={language} onRetry={() => void sendToTeacher(turn.question!, sent[turn.question!].reason, sent[turn.question!].aiAnswer)} />
+                  : <button type="button" className="mq-ask" onClick={() => void sendToTeacher(turn.question!, 'student',
+                    turn.reply && !turn.reply.unanswered ? turn.reply.display || turn.reply.speech : undefined)}>
                     <Send size={14} />{t('Still unsure? Ask my teacher', 'புரியவில்லையா? ஆசிரியரிடம் கேள்')}
                   </button>)}
               </li>
@@ -376,6 +457,26 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
           {doubts?.enabled && <MyQuestions doubts={doubts.doubts} language={language} lessonId={lesson.id} speakingId={reader.speakingId}
             onListen={voice.canSpeak ? reader.listen : undefined} onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)} />}
           {notes && <section className="vl-card"><h2><BookOpenText size={18} />{t('What this class is about', 'இந்த வகுப்பு எதைப் பற்றியது')}</h2><p>{tamil ? notes.summaryTa : notes.summary}</p></section>}
+          {gaps.length > 0 && (
+            <section className="vl-card vl-gaps" aria-labelledby="vl-gaps-title">
+              <h2 id="vl-gaps-title"><Lightbulb size={18} />{t('Steps your teacher skipped', 'ஆசிரியர் விளக்காமல் விட்ட படிகள்')}</h2>
+              <p className="vl-gaps-intro">{t('KuralVizhi noticed these while watching the class. Ask it to explain any of them, or say “what did my teacher skip?”.',
+                'வகுப்பைப் பார்க்கும்போது குரல்விழி இவற்றைக் கவனித்தது. எதையும் விளக்கச் சொல்லலாம், அல்லது “விடுபட்ட படிகள்” என்று சொல்லுங்கள்.')}</p>
+              <ol>
+                {gaps.map((gap, index) => (
+                  <li key={index}>
+                    {gap.at !== null
+                      ? <button type="button" className="vl-gap-time" aria-label={t(`Watch from ${clock(gap.at)}`, `${clock(gap.at)} இலிருந்து பார்`)}
+                        onClick={() => { lastMoment.current = gap.at; seek(gap.at!) }}>{clock(gap.at)}</button>
+                      : <span className="vl-gap-time vl-gap-whole">{t('Whole class', 'முழு வகுப்பு')}</span>}
+                    <span className="vl-gap-text" lang={gapLanguage(gap)}>{gapText(gap)}</span>
+                    <button type="button" className="vl-gap-explain" disabled={thinking} onClick={() => explainGap(gap)}
+                      aria-label={t(`Explain: ${gap.text}`, `விளக்கு: ${gapText(gap)}`)}><Sparkles size={14} />{t('Explain this', 'இதை விளக்கு')}</button>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
           {sections.length > 0 && (
             <section className="vl-card">
               <h2><ListVideo size={18} />{t('Parts of the class', 'வகுப்பின் பகுதிகள்')}</h2>

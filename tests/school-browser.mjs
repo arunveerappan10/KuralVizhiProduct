@@ -140,7 +140,8 @@ try {
     assert.equal(await priya.getByText('Not started').count(), 0, 'Her real study shows')
     await lesson.locator('.sd-questions').getByText('“what does one quarter mean”').first().waitFor()
     await lesson.getByRole('button', { name: 'Open the lesson' }).click()
-    await page.getByRole('heading', { name: 'Adding Fractions', exact: true }).waitFor()
+    // The lesson page's own heading, not the panel's title, which has the same name.
+    await page.getByRole('heading', { name: 'Adding Fractions', exact: true, level: 1 }).waitFor()
     console.log('PASS · the principal sees classes, teachers, students, and who watched a lesson, including what was asked')
 
     // The principal adds a student, who signs in with their number, and then removes them again.

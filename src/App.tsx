@@ -627,8 +627,8 @@ export default function App() {
             <div>
               <MessageCircleQuestion />
               <span>
-                <strong>The teacher answers the rest</strong>
-                <small>A question a lesson cannot answer goes to the teacher of that subject, and the student hears the reply.</small>
+                <strong>Nothing is left unexplained</strong>
+                <small>KuralVizhi explains the steps a teacher skipped and the questions a lesson does not answer, and says the explanation is its own. The question reaches the teacher, who can confirm it or answer in their own words.</small>
               </span>
             </div>
             <div>

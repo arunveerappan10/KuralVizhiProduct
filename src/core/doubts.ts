@@ -23,9 +23,13 @@ export interface Doubt {
   atMs?: number
   /** The lesson had no answer, or the student asked for the teacher. */
   reason: 'unanswered' | 'student'
+  /** What KuralVizhi explained to the student before the question reached the teacher. */
+  aiAnswer?: string
   askedAt: string
   status: 'open' | 'answered' | 'closed'
   answer?: string
+  /** The teacher confirmed KuralVizhi's explanation instead of writing their own. */
+  confirmed?: boolean
   /** The teacher who answered or closed the question. */
   teacherId?: string
   answeredAt?: string
@@ -50,6 +54,8 @@ export interface NewDoubt {
   language: Language
   atMs?: number
   reason: Doubt['reason']
+  /** KuralVizhi's explanation, so the teacher can check it. */
+  aiAnswer?: string
 }
 
 /** Questions with the same words about the same lesson are answered together. */

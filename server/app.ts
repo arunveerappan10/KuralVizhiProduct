@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { canEdit, canFile, canView, subjectOf } from '../src/auth/access'
 import { ActivityStore } from './activity'
+import { boardTutorRoutes } from './boardTutor'
 import { DoubtStore, doubtRoutes } from './doubts'
 import { PeopleStore } from './people'
 import { identifier, lessonSchema } from './schema'
@@ -33,9 +34,11 @@ export async function createApp(dataDirectory: string, staticDirectory?: string,
   const sessions = new Sessions(await sessionSecret(dataDirectory, options.sessionSecret ?? process.env.SESSION_SECRET), people)
   const activity = await ActivityStore.open(dataDirectory, { samples: options.sampleActivity })
   const doubts = await DoubtStore.open(dataDirectory)
+  // One AI tutor serves class videos and board lessons. Board lessons can use it even where videos are off.
+  const tutor = options.tutor !== undefined ? options.tutor : chooseTutor()
   const videos = options.videos === false ? null : await VideoStore.open(path.join(dataDirectory, 'videos'), {
     transcriber: options.transcriber ?? whisperTranscriber(path.join(dataDirectory, 'models')),
-    tutor: options.tutor !== undefined ? options.tutor : chooseTutor(),
+    tutor,
   })
   const app = express()
   app.disable('x-powered-by')
@@ -93,6 +96,7 @@ export async function createApp(dataDirectory: string, staticDirectory?: string,
     await store.delete(request.params.id)
     response.sendStatus(204)
   })
+  api.use(boardTutorRoutes({ lessons: store, tutor }))
   if (videos) api.use(videoRoutes(videos))
   api.use(schoolRoutes({ lessons: store, videos, activity, people, doubts }))
   api.use(doubtRoutes({ doubts, people, lessons: () => lessonSummaries({ lessons: store, videos }) }))

@@ -215,3 +215,10 @@ html[data-contrast="high"] .sw-talk-button[aria-pressed="true"] { background: #6
 .sw-grade-filter select { min-height: 40px; border: 1px solid var(--sw-line); border-radius: 8px; background: var(--sw-paper); padding: 0 10px; font: inherit; color: inherit; }
 html[data-contrast="high"] .sw-subjects button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
 .sw-my-questions { margin: 0 0 1.3rem; }
+/* An AI explanation in a board lesson, when the teacher's saved explanations do not answer the question. */
+.sw-tutor-thinking { display: flex; gap: 8px; align-items: center; margin: 0; padding: .7rem .8rem; border-radius: 10px; background: color-mix(in srgb, var(--sw-teal) 6%, var(--sw-paper)); color: var(--sw-muted); font-size: .9rem; line-height: 1.5; }
+.sw-tutor-thinking svg { flex-shrink: 0; color: var(--sw-teal); animation: sw-tutor-spin 1s linear infinite; }
+@keyframes sw-tutor-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sw-tutor-thinking svg { animation: none; } }
+.sw-tutor-answer { display: grid; gap: .5rem; justify-items: start; }
+.sw-tutor-answer p { margin: 0; font-size: 1rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,4 +1,4 @@
-import type { Lesson } from './core'
+import type { Lesson, TutorReply, TutorRequest } from './core'
 import { sessionExpired } from './auth/session'
 
 /** A JSON request to the KuralVizhi server. Errors carry the server's message. */
@@ -30,4 +30,20 @@ export function saveLesson(lesson: Lesson): Promise<Lesson> {
 
 export function deleteLesson(id: string): Promise<void> {
   return request('/api/lessons/' + encodeURIComponent(id), { method: 'DELETE' })
+}
+
+/**
+ * The AI tutor's answer about a board lesson, for a question the lesson's saved explanations do not answer.
+ * "off" when the server has no AI tutor, and "failed" when it could not answer now.
+ */
+export async function askLesson(id: string, question: TutorRequest): Promise<TutorReply | 'off' | 'failed'> {
+  try {
+    const response = await fetch('/api/lessons/' + encodeURIComponent(id) + '/ask', { cache: 'no-store', ...jsonBody('POST', question) })
+    if (response.status === 401) sessionExpired()
+    if (response.status === 503) return 'off'
+    if (!response.ok) return 'failed'
+    return await response.json() as TutorReply
+  } catch {
+    return 'failed'
+  }
 }

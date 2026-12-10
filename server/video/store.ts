@@ -5,8 +5,8 @@ import path from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import {
-  findInTranscript, frameAt, isVideoLessonId, spokenClock,
-  type Language, type SubjectId, type TutorReply, type TutorRequest, type VideoFrame, type VideoLesson, type VideoStage,
+  findInTranscript, frameAt, isVideoLessonId, skippedStep, spokenClock,
+  type Language, type SkippedStep, type SubjectId, type TutorReply, type TutorRequest, type VideoFrame, type VideoLesson, type VideoStage,
 } from '../../src/core'
 import { RequestError, replaceLessonFile } from '../store'
 import { distinctMoments, grabFrame, probe, readAudio, sampleTimes } from './media'
@@ -68,6 +68,11 @@ export class VideoStore {
       try {
         const lesson = JSON.parse(await readFile(path.join(directory, entry.name, 'lesson.json'), 'utf8')) as VideoLesson
         if (lesson.id !== entry.name) continue
+        // Notes written before skipped steps had times list them as plain sentences.
+        if (lesson.notes) {
+          const saved: unknown = lesson.notes.gaps
+          lesson.notes.gaps = (Array.isArray(saved) ? saved : []).map(skippedStep).filter((step): step is SkippedStep => step !== null)
+        }
         store.lessons.set(lesson.id, lesson)
         // A restart interrupted this video, so start it again.
         if (lesson.status === 'processing') store.enqueue(lesson.id)

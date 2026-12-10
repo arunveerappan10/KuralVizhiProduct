@@ -151,20 +151,22 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
     setDrafts((items) => ({ ...items, [key]: value }))
   }
 
-  async function act(group: Group, action: 'answer' | 'close', text = '') {
+  async function act(group: Group, action: 'answer' | 'confirm' | 'close', text = '') {
     const ids = group.doubts.map((doubt) => doubt.id)
     setBusy(group.key)
     setNotice('')
     setError('')
     dictation.stop()
     try {
-      const changed = action === 'answer' ? await answerDoubts(ids, text.trim()) : await closeDoubts(ids)
+      const changed = action === 'close' ? await closeDoubts(ids) : await answerDoubts(ids, text.trim(), action === 'confirm')
       const byId = new Map(changed.map((doubt) => [doubt.id, doubt]))
       setDoubts((items) => items && items.map((doubt) => byId.get(doubt.id) ?? doubt))
       setDrafts(({ [group.key]: _done, ...rest }) => rest)
       setEditing(null)
       const people = group.doubts.length === 1 ? group.first.studentName : `${group.doubts.length} students`
-      setNotice(action === 'answer' ? `Answer sent. ${people} can now read and hear it.` : `Closed the question. ${people} will see that you closed it.`)
+      setNotice(action === 'answer' ? `Answer sent. ${people} can now read and hear it.`
+        : action === 'confirm' ? `Confirmed. ${people} will see that you checked KuralVizhi's explanation.`
+          : `Closed the question. ${people} will see that you closed it.`)
       doubtsChanged()
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The change could not be saved.')
@@ -227,12 +229,24 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                 {' · '}{first.classId.replace('-', ' ')} · {ago(group.latestAt)}
                 {first.reason === 'unanswered' && <span className="qq-tag">The lesson had no answer</span>}
                 {first.reason === 'student' && <span className="qq-tag">Sent by the student</span>}
+                {first.aiAnswer && <span className="qq-tag qq-tag-ai">KuralVizhi explained it</span>}
               </p>
+
+              {open && first.aiAnswer && (
+                <div className="qq-ai">
+                  <span className="qq-label">KuralVizhi told {group.doubts.length > 1 ? 'the students' : 'the student'}:</span>
+                  <p lang={/[஀-௿]/u.test(first.aiAnswer) ? 'ta' : 'en'}>{first.aiAnswer}</p>
+                  <button type="button" className="qq-button qq-confirm" disabled={busy !== null} onClick={() => void act(group, 'confirm', first.aiAnswer)}>
+                    <CheckCircle2 size={15} />KuralVizhi's explanation is right
+                  </button>
+                </div>
+              )}
 
               {!open && !changing && (
                 <div className="qq-answer">
                   {first.status === 'answered' ? <>
-                    <span className="qq-label">{first.teacherId === account.id ? 'Your answer' : `Answer from ${first.teacherName ?? 'another teacher'}`}{first.answeredAt ? ' · ' + ago(first.answeredAt) : ''}</span>
+                    <span className="qq-label">{first.confirmed ? (first.teacherId === account.id ? 'You confirmed KuralVizhi\'s explanation' : `${first.teacherName ?? 'Another teacher'} confirmed KuralVizhi's explanation`)
+                      : first.teacherId === account.id ? 'Your answer' : `Answer from ${first.teacherName ?? 'another teacher'}`}{first.answeredAt ? ' · ' + ago(first.answeredAt) : ''}</span>
                     <p lang={/[஀-௿]/u.test(first.answer ?? '') ? 'ta' : 'en'}>{first.answer}</p>
                     <span className="qq-seen"><Eye size={14} />{seen === group.doubts.length ? (group.doubts.length === 1 ? 'Seen by the student' : 'Seen by every student who asked') : `Seen by ${seen} of ${group.doubts.length}`}</span>
                   </> : <span className="qq-label">Closed without an answer{first.answeredAt ? ' · ' + ago(first.answeredAt) : ''}</span>}
@@ -255,7 +269,7 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                       </button>
                     </div>
                   )}
-                  <label htmlFor={fieldId}>Your answer</label>
+                  <label htmlFor={fieldId}>{open && first.aiAnswer ? 'Or write your own answer' : 'Your answer'}</label>
                   <textarea id={fieldId} rows={3} maxLength={2000} value={draft} disabled={busy === group.key}
                     placeholder={first.language === 'ta' ? 'Answer in Tamil or English. Students hear it read aloud.' : 'Write a short, clear answer. Students hear it read aloud.'}
                     onChange={(event) => setDraft(group.key, event.target.value)} />

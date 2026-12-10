@@ -95,7 +95,7 @@ export function geminiTutor(apiKey: string, fetcher: typeof fetch = fetch): Tuto
     },
     async answer(lesson, request, photo) {
       const question: Part[] = photo ? [photoPart(photo)] : []
-      question.push({ text: questionText(request, Boolean(photo)) })
+      question.push({ text: questionText(request, Boolean(photo), lesson.kind) })
       const contents = alternate([
         { role: 'user', parts: [{ text: material(lesson) }] },
         ...request.history.slice(-12).map((turn): Content => ({ role: turn.role === 'student' ? 'user' : 'model', parts: [{ text: turn.text }] })),

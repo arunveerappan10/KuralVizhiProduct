@@ -30,7 +30,7 @@ function notesFor(lesson: VideoLesson): LessonNotes {
   return {
     title: 'Solving a linear equation', subject: 'Mathematics', summary: 'Solving 3x + 7 = 22.', summaryTa: 'சமன்பாட்டைத் தீர்த்தல்.',
     sections: [{ start: 0, end: lesson.durationMs, title: 'Subtracting seven', titleTa: 'ஏழைக் கழித்தல்', teacherSaid: 'Subtract 7.', board: '3x + 7 = 22', frameId: lesson.frames[0]?.id ?? '', explanation: 'Keep both sides equal.' }],
-    concepts: [], gaps: ['Why both sides change'], questions: { en: ['Why subtract 7?'], ta: ['ஏன் 7 கழிக்கிறோம்?'] },
+    concepts: [], gaps: [{ text: 'Why both sides change', textTa: '', at: null }], questions: { en: ['Why subtract 7?'], ta: ['ஏன் 7 கழிக்கிறோம்?'] },
   }
 }
 

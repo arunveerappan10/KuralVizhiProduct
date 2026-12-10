@@ -269,7 +269,8 @@ export default function VideoUpload({ account, onOpenStudent, onOpenQuestions }:
                 <details className="vu-notes">
                   <summary>Review what the tutor learned ({video.notes.sections.length} parts)</summary>
                   <ol>{video.notes.sections.map((section, index) => <li key={index}><strong>{clock(section.start)} {section.title}.</strong> {section.teacherSaid}{section.board && <> <em>Board: {section.board}</em></>}</li>)}</ol>
-                  {video.notes.gaps.length > 0 && <><p><strong>Steps the tutor will explain in more depth:</strong></p><ol>{video.notes.gaps.map((gap) => <li key={gap}>{gap}</li>)}</ol></>}
+                  {video.notes.gaps.length > 0 && <><p><strong>Steps you skipped, which students see and the tutor explains:</strong></p>
+                    <ol>{video.notes.gaps.map((gap, index) => <li key={index}>{gap.at !== null && <strong>{clock(gap.at)} </strong>}{gap.text}</li>)}</ol></>}
                 </details>
               )}
               <div className="vu-actions">

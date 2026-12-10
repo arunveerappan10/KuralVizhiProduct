@@ -47,3 +47,4 @@
 .mq-ask:hover { border-color: var(--teal, #126c54); }
 .mq-ask:disabled { opacity: .5; cursor: default; }
 html[data-contrast="high"] .mq-panel { --mq-muted: #2d3a35; --mq-line: #6f7d76; }
+.mq-answer.mq-ai { background: #eef4f9; }

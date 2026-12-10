@@ -91,11 +91,14 @@ const askSchema = z.object({
   language: z.enum(['en', 'ta']),
   atMs: z.number().int().min(0).max(24 * 60 * 60 * 1000).optional(),
   reason: z.enum(['unanswered', 'student']),
+  aiAnswer: z.string().max(8000).transform((value) => value.trim()).pipe(z.string().max(4000, 'The explanation is too long.')).optional(),
 }).strict()
 const ids = z.array(z.string().max(64)).min(1).max(100)
 const answerSchema = z.object({
   ids,
-  answer: z.string().max(8000).transform((value) => value.trim()).pipe(z.string().min(1, 'Write an answer.').max(2000, 'Answers can be up to 2000 characters.')),
+  answer: z.string().max(8000).transform((value) => value.trim()).pipe(z.string().min(1, 'Write an answer.').max(4000, 'Answers can be up to 4000 characters.')),
+  // The teacher agrees with KuralVizhi's explanation. Each student then gets the explanation they heard.
+  confirm: z.boolean().optional(),
 }).strict()
 const idsSchema = z.object({ ids }).strict()
 
@@ -166,7 +169,7 @@ export function doubtRoutes(stores: { doubts: DoubtStore; people: PeopleStore; l
         id: 'q-' + randomUUID().replace(/-/gu, '').slice(0, 12), studentId: account.id, classId: account.classId,
         lessonId: lesson.id, lessonKind: lesson.kind, lessonTitle: lesson.title, subjectId, grade,
         question: body.question, language: body.language, ...(body.atMs !== undefined ? { atMs: body.atMs } : {}),
-        reason: body.reason, askedAt: new Date().toISOString(), status: 'open',
+        reason: body.reason, ...(body.aiAnswer ? { aiAnswer: body.aiAnswer } : {}), askedAt: new Date().toISOString(), status: 'open',
       }
       return { doubts: [...all, item], result: { doubt: item, created: true } }
     })
@@ -175,7 +178,7 @@ export function doubtRoutes(stores: { doubts: DoubtStore; people: PeopleStore; l
 
   router.post('/doubts/answer', express.json({ limit: '32kb' }), async (request, response) => {
     const account = signedInAs(response, 'teacher')
-    const { ids: chosen, answer } = parse(answerSchema, request.body)
+    const { ids: chosen, answer, confirm } = parse(answerSchema, request.body)
     const wanted = new Set(chosen)
     const answeredAt = new Date().toISOString()
     const changed = await stores.doubts.change((all) => {
@@ -183,7 +186,8 @@ export function doubtRoutes(stores: { doubts: DoubtStore; people: PeopleStore; l
       // A changed answer is new to the student again.
       const next = all.map((doubt): Doubt => {
         if (!wanted.has(doubt.id)) return doubt
-        const { seenAt: _seen, ...rest } = doubt
+        const { seenAt: _seen, confirmed: _confirmed, ...rest } = doubt
+        if (confirm && doubt.aiAnswer) return { ...rest, status: 'answered', answer: doubt.aiAnswer, confirmed: true, teacherId: account.id, answeredAt }
         return { ...rest, status: 'answered', answer, teacherId: account.id, answeredAt }
       })
       return { doubts: next, result: next.filter((doubt) => wanted.has(doubt.id)) }
@@ -199,7 +203,7 @@ export function doubtRoutes(stores: { doubts: DoubtStore; people: PeopleStore; l
       answerable(account, all, wanted)
       const next = all.map((doubt): Doubt => {
         if (!wanted.has(doubt.id)) return doubt
-        const { seenAt: _seen, answer: _answer, ...rest } = doubt
+        const { seenAt: _seen, answer: _answer, confirmed: _confirmed, ...rest } = doubt
         return { ...rest, status: 'closed', teacherId: account.id, answeredAt }
       })
       return { doubts: next, result: next.filter((doubt) => wanted.has(doubt.id)) }

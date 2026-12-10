@@ -143,3 +143,21 @@ html[data-contrast="high"] .vl-source, html[data-contrast="high"] .vu-ai { borde
 .vu-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 .5rem; }
 .vu-rename label { font-size: .8rem; font-weight: 700; }
 .vu-rename input { flex: 1 1 14rem; min-width: 0; border: 1px solid var(--sw-line); border-radius: 9px; padding: .5rem .7rem; font: inherit; font-size: .95rem; }
+/* Steps the teacher skipped: offered as the video reaches them, and listed for the whole class. */
+.vl-gap-offer { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: start; padding: .75rem .9rem; border-radius: 12px; background: #fff8e8; border: 1px solid #edd5a2; color: #4b3209; }
+.vl-gap-offer > svg { color: #b0700f; margin-top: 2px; }
+.vl-gap-offer strong { font-size: .92rem; }
+.vl-gap-offer p { margin: 2px 0 0; line-height: 1.5; }
+.vl-gap-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.vl-gap-explain { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--sw-teal); border-radius: 8px; background: var(--sw-teal); color: #fff; padding: 6px 12px; font-size: .84rem; font-weight: 650; }
+.vl-gap-later { border: 1px solid #e2cfa6; border-radius: 8px; background: #fff; color: #4b3209; padding: 6px 12px; font-size: .84rem; font-weight: 650; }
+.vl-gaps .vl-gaps-intro { margin: 0 0 .7rem; color: var(--sw-muted); font-size: .88rem; line-height: 1.5; }
+.vl-gaps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
+.vl-gaps li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: .55rem .65rem; border: 1px solid var(--sw-line); border-left: 4px solid #d99a2b; border-radius: 10px; }
+.vl-gap-time { border: 0; background: color-mix(in srgb, var(--sw-teal) 9%, var(--sw-paper)); color: var(--sw-teal); border-radius: 6px; padding: 3px 7px; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vl-gap-whole { font-weight: 650; }
+.vl-gap-text { line-height: 1.45; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .vl-gaps li { grid-template-columns: auto minmax(0, 1fr); }
+  .vl-gaps li .vl-gap-explain { grid-column: 1 / -1; justify-self: start; }
+}

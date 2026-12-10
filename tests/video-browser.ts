@@ -27,6 +27,7 @@ await promisify(execFile)(ffmpeg!, ['-hide_banner', '-loglevel', 'error', '-y',
   '-map', '[v]', '-map', '2:a', '-c:v', 'libvpx', '-b:v', '200k', '-c:a', 'libopus', clip])
 
 const questions: { question: string; language: string; atMs?: number }[] = []
+const boardQuestions: { title: string; question: string }[] = []
 const tutor: Tutor = {
   provider: 'Stand-in tutor',
   model: () => 'scripted',
@@ -38,11 +39,16 @@ const tutor: Tutor = {
         { start: 0, end: 6000, title: 'Subtracting seven', titleTa: 'ஏழைக் கழித்தல்', teacherSaid: 'We subtract 7 from both sides.', board: '3x + 7 = 22', frameId: lesson.frames[0].id, explanation: '' },
         { start: 6000, end: lesson.durationMs, title: 'Dividing by three', titleTa: 'மூன்றால் வகுத்தல்', teacherSaid: 'Then we divide by 3.', board: 'x = 5', frameId: lesson.frames[1].id, explanation: '' },
       ],
-      concepts: [], gaps: ['Why the same step is done to both sides'],
+      concepts: [], gaps: [{ text: 'Why the same step is done to both sides', textTa: 'இரு பக்கங்களிலும் ஏன் ஒரே செயலைச் செய்கிறோம்', at: 2000 }],
       questions: { en: ['Why did we subtract seven?'], ta: ['ஏன் ஏழைக் கழித்தோம்?'] },
     }
   },
-  async answer(_lesson, request) {
+  async answer(lesson, request) {
+    if (lesson.kind === 'board') {
+      // A board lesson's question that the teacher's saved explanations did not answer.
+      boardQuestions.push({ title: lesson.title, question: request.question })
+      return { speech: 'To check, put x equals 5 back into the equation.', display: 'Check: 3 × 5 + 7 = 22, so x = 5 is right.', source: 'tutor', momentMs: 31000 }
+    }
     questions.push(request)
     if (request.language === 'ta') return { speech: 'இரு பக்கமும் சமமாக இருக்க ஏழைக் கழிக்கிறோம்.', display: 'இரு பக்கமும் 7 கழிக்கிறோம்.', source: 'teacher', momentMs: 2000 }
     return { speech: 'We subtract seven so that x is alone.', display: 'Subtract 7 from both sides: 3x = 15.', source: 'teacher_and_tutor', momentMs: 4000 }
@@ -203,6 +209,77 @@ try {
   await page.goto(base + '#/library')
   await page.locator('.sw-lesson-card h3').filter({ hasText: 'Solving linear equations' }).waitFor()
   console.log('PASS · the teacher renames a published class video, and the library shows the new title')
+
+  // Steps the teacher skipped: listed for the student, offered as the class reaches them, and explained on request.
+  await page.locator('.sw-lesson-card').filter({ hasText: 'Solving linear equations' }).getByRole('button').click()
+  await page.getByRole('heading', { name: 'Solving linear equations', level: 1 }).waitFor()
+  await page.locator('.vl-top').getByRole('button', { name: 'English', exact: true }).click()
+  const gapsCard = page.getByRole('region', { name: 'Steps your teacher skipped' })
+  await gapsCard.getByText('Why the same step is done to both sides', { exact: true }).waitFor()
+  await gapsCard.getByRole('button', { name: 'Watch from 00:02' }).waitFor()
+  await page.evaluate(() => { (window as any).voiceTest.spoken.length = 0 })
+  const asked = questions.length
+  await say('explain it', 'what did my teacher skip', 'yes', 'stop')
+  const player = page.locator('.vl-player video')
+  await player.evaluate(async (video: HTMLVideoElement) => { video.currentTime = 1.2; await video.play() })
+  const offerCard = page.locator('.vl-gap-offer')
+  await offerCard.getByText('Your teacher skipped a step here', { exact: true }).waitFor()
+  await offerCard.getByText('Why the same step is done to both sides', { exact: true }).waitFor()
+  await shot('5-skipped-step-offer')
+  // Pausing there raises a hand: the tutor mentions the skipped step, and "explain it" asks for the explanation.
+  await player.evaluate((video: HTMLVideoElement) => video.pause())
+  await hasSpoken('Okay, I have stopped listening.')
+  const gapTranscript = await spoken()
+  const gapOrder = ['Your teacher skipped a step here:', 'Why the same step is done to both sides.', 'Let me check.', 'We subtract seven so that x is alone.',
+    'Your teacher skipped 1 step.', 'Shall I explain the first one?', 'Let me check.', 'We subtract seven so that x is alone.', 'Okay, I have stopped listening.']
+  let gapPosition = -1
+  for (const phrase of gapOrder) {
+    const found = gapTranscript.indexOf(phrase, gapPosition + 1)
+    assert.ok(found > gapPosition, 'Spoken in order: ' + phrase)
+    gapPosition = found
+  }
+  assert.equal(questions.length, asked + 2, 'Both requests reached the tutor')
+  assert.ok(questions.slice(asked).every((item) => item.question === 'My teacher did not explain this step in the class: “Why the same step is done to both sides”. Please explain it to me.'))
+  await page.locator('.vl-turn.vl-from-student').filter({ hasText: 'Explain the step my teacher skipped: Why the same step is done to both sides' }).first().waitFor()
+  await gapsCard.getByRole('button', { name: 'Explain: Why the same step is done to both sides' }).click()
+  await page.waitForFunction((count: number) => document.querySelectorAll('.vl-turn.vl-from-tutor').length >= count, 3)
+  assert.equal(questions.length, asked + 3)
+  await shot('6-skipped-steps')
+  console.log('PASS · the student sees the steps the teacher skipped, the tutor offers one when the class reaches it, and explains it on request or by voice')
+
+  // A board lesson: KuralVizhi explains what the teacher's saved explanations do not, and the teacher confirms it.
+  const learner = await browser.newContext()
+  const learnerSignedIn = await learner.request.post(base + 'api/session', { data: { accountId: 'student-karthik' } })
+  if (!learnerSignedIn.ok()) throw new Error('Could not sign in the student: HTTP ' + learnerSignedIn.status())
+  const studentPage = await learner.newPage()
+  studentPage.setDefaultTimeout(20000)
+  studentPage.on('pageerror', (error: Error) => errors.push(error.message))
+  await studentPage.goto(base + '#/student/demo-linear')
+  await studentPage.getByRole('textbox', { name: 'Your question', exact: true }).fill('How do we check the answer?')
+  await studentPage.getByRole('button', { name: 'Submit question', exact: true }).click()
+  const explained = studentPage.locator('.sw-tutor-answer')
+  await explained.getByText('KuralVizhi’s own explanation · not in the lesson', { exact: true }).waitFor()
+  await explained.getByText('Check: 3 × 5 + 7 = 22, so x = 5 is right.', { exact: true }).waitFor()
+  assert.deepEqual(boardQuestions, [{ title: 'Linear Equations', question: 'How do we check the answer?' }])
+  await studentPage.getByText(/^Kavitha Raman will also see your question and this explanation/).waitFor()
+  const studentShot = async (name: string) => { if (process.env.VIDEO_SCREENSHOTS) await studentPage.screenshot({ path: path.join(process.env.VIDEO_SCREENSHOTS, name + '.png'), fullPage: true }) }
+  await studentShot('7-board-explanation')
+  await explained.getByRole('button', { name: 'Show the board at 00:31' }).click()
+  await studentPage.locator('.sw-board-footer').filter({ hasText: 'Solve for x' }).waitFor()
+  await page.goto(base + '#/questions')
+  const queued = page.locator('.qq-card').filter({ hasText: 'How do we check the answer?' })
+  await queued.getByText('KuralVizhi explained it', { exact: true }).waitFor()
+  await queued.getByText('Check: 3 × 5 + 7 = 22, so x = 5 is right.', { exact: true }).waitFor()
+  await shot('8-teacher-check')
+  await queued.getByRole('button', { name: 'KuralVizhi\'s explanation is right' }).click()
+  await page.getByText('Confirmed. Karthik M will see that you checked KuralVizhi\'s explanation.').waitFor()
+  await studentPage.goto(base + '#/library')
+  const confirmedItem = studentPage.getByRole('region', { name: 'Your questions to teachers' }).locator('.mq-item').filter({ hasText: 'How do we check the answer?' })
+  await confirmedItem.getByText('New · checked by your teacher', { exact: true }).waitFor()
+  await confirmedItem.getByText(/^Kavitha Raman checked KuralVizhi's explanation/).waitFor()
+  await studentShot('9-confirmed')
+  await learner.close()
+  console.log('PASS · a board lesson\'s unanswered question is explained by the AI tutor, reaches the teacher with that explanation, and the teacher confirms it')
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

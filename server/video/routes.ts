@@ -11,7 +11,7 @@ const language = z.enum(['en', 'ta'])
 const text = (max: number) => z.string().max(max).transform((value) => value.trim())
 const grade = z.number().int().min(1).max(12)
 
-const askSchema = z.object({
+export const askSchema = z.object({
   question: z.string().min(1).max(1000).refine((value) => Boolean(value.trim()), 'Ask a question.'),
   language,
   history: z.array(z.object({ role: z.enum(['student', 'tutor']), text: z.string().max(4000) })).max(40).default([]),

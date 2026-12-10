@@ -72,6 +72,8 @@ export function useConversation({ voice, onUtterance, onText, paused = false, si
 
   return {
     talking,
+    /** Whether hands-free mode is on now, for replies that arrive later, such as the AI tutor's. */
+    isActive: () => active.current,
     lastSaid: () => lastSaid.current,
     say,
     /** Speaks after the next render, for replies that follow a change such as switching language. */

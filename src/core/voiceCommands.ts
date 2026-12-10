@@ -17,6 +17,8 @@ export type VoiceCommand =
   | { kind: 'teacher' }
   /** Read the teachers' answers to the student's questions. */
   | { kind: 'answers' }
+  /** List the steps the teacher skipped in this class. */
+  | { kind: 'gaps' }
 
 // Politeness and fillers around a command, e.g. "okay can you repeat that please".
 const leading = /^(?:(?:ok|okay|so|um+|uh|hmm|hey|please|now|then|alright|all right|can you|could you|will you|would you|சரி|ஓகே|கொஞ்சம்|தயவுசெய்து|ப்ளீஸ்)\s+)+/u
@@ -37,6 +39,8 @@ const patterns: [RegExp, VoiceCommand][] = [
   [/^(?:(?:இதை|இந்தக் கேள்வியை|என் கேள்வியை) )?(?:(?:ஆசிரியரிடம்|டீச்சரிடம்) (?:கேள|கேட்க)\S*|(?:ஆசிரியருக்கு|டீச்சருக்கு) அனுப்ப\S*)$/u, { kind: 'teacher' }],
   [/^(?:(?:(?:read|play|tell me|show me|what (?:are|is|was)) )?(?:(?:my|the) )?(?:teacher s|teachers) (?:answers?|replies|reply)|my questions|my answers|(?:did|has) my teacher (?:answered|answer|replied|reply)(?: yet)?|what did my teacher (?:say|answer|reply))$/u, { kind: 'answers' }],
   [/^(?:என் கேள்விகள்|(?:ஆசிரியர்|ஆசிரியரின்|டீச்சர்) பதில்\S*|(?:என் )?கேள்விகளுக்கு\S* பதில்\S*)$/u, { kind: 'answers' }],
+  [/^(?:what did (?:my |the )?teacher (?:skip|miss|leave out)|(?:which|what) steps? did (?:my |the )?teacher (?:skip|miss)|(?:the )?(?:skipped|missed|missing) steps?|what was (?:skipped|missed))$/u, { kind: 'gaps' }],
+  [/^(?:ஆசிரியர் (?:விட்டது|விட்டவை|விட்டுவிட்டது|தவறவிட்டது|விளக்காதது) (?:என்ன|எவை)|(?:விடுபட்ட|விட்டுப்போன|விட்ட) (?:படிகள்|படி)\S*)$/u, { kind: 'gaps' }],
   [/^(?:(?:go to |open )?(?:the )?(?:lesson )?library|other lessons|change (?:the )?lesson|go home|பாட நூலகம்|நூலகம்|நூலகத்துக்கு\S* போ|வேறு பாடம்)$/u, { kind: 'library' }],
   [/^(?:(?:switch to |change (?:the )?language to |speak (?:in )?|in )?tamil|தமிழ்|தமிழில்(?: (?:பேசு|சொல்லு)\S*)?|தமிழுக்கு\S* மாற்று)$/u, { kind: 'language', language: 'ta' }],
   [/^(?:(?:switch to |change (?:the )?language to |speak (?:in )?|in )?english|ஆங்கிலம்|ஆங்கிலத்தில்(?: (?:பேசு|சொல்லு)\S*)?|இங்கிலீஷ்\S*(?: (?:பேசு|சொல்லு)\S*)?|ஆங்கிலத்துக்கு\S* மாற்று)$/u, { kind: 'language', language: 'en' }],

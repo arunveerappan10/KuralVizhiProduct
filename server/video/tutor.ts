@@ -57,7 +57,7 @@ export function claudeTutor(client = new Anthropic()): Tutor {
       }
       const question: Anthropic.Beta.BetaContentBlockParam[] = []
       if (photo) question.push(image(photo))
-      question.push({ type: 'text', text: questionText(request, Boolean(photo)) })
+      question.push({ type: 'text', text: questionText(request, Boolean(photo), lesson.kind) })
       const message = await client.beta.messages.parse({
         model: tutorModel(),
         max_tokens: 16000,

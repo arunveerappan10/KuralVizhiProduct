@@ -32,6 +32,16 @@ export interface LessonSection {
   explanation: string
 }
 
+/** A step, definition or piece of background the teacher skipped or assumed. The tutor explains it to students. */
+export interface SkippedStep {
+  /** One sentence naming what was skipped, in English. */
+  text: string
+  /** The same in Tamil. Empty for notes written before Tamil was asked for. */
+  textTa: string
+  /** Where in the class it was skipped, or null when it concerns the whole class. */
+  at: number | null
+}
+
 export interface LessonNotes {
   title: string
   subject: string
@@ -40,8 +50,16 @@ export interface LessonNotes {
   sections: LessonSection[]
   concepts: { term: string; termTa: string; meaning: string }[]
   /** Steps or background the teacher assumed without explaining. */
-  gaps: string[]
+  gaps: SkippedStep[]
   questions: { en: string[]; ta: string[] }
+}
+
+/** A skipped step from saved notes. Notes written before steps had times hold plain sentences. */
+export function skippedStep(value: unknown): SkippedStep | null {
+  if (typeof value === 'string') return value.trim() ? { text: value.trim(), textTa: '', at: null } : null
+  const step = value as Partial<SkippedStep> | null
+  if (!step || typeof step.text !== 'string' || !step.text.trim()) return null
+  return { text: step.text.trim(), textTa: typeof step.textTa === 'string' ? step.textTa.trim() : '', at: Number.isFinite(step.at) ? Math.max(0, Math.round(step.at as number)) : null }
 }
 
 export type VideoStage = 'reading' | 'frames' | 'transcribing' | 'understanding'

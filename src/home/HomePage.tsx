@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react'
 import {
-  Accessibility, ArrowRight, AudioLines, BarChart3, BookOpenCheck, GraduationCap, HardDrive, Languages, LogIn, MessageCircleQuestion, Mic,
+  Accessibility, ArrowRight, AudioLines, BarChart3, BookOpenCheck, GraduationCap, HardDrive, Languages, Lightbulb, LogIn, MessageCircleQuestion, Mic,
   PencilLine, PlayCircle, Presentation, School, ShieldCheck, Smartphone, Sparkles, Square, UploadCloud, Users, Video, Volume2,
 } from 'lucide-react'
 import { ChalkDiagram } from '../components/Artwork'
@@ -60,9 +60,9 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
         'தமிழிலோ ஆங்கிலத்திலோ, தேவையான அளவு கேட்கலாம். வகுப்பு வீடியோவை நிறுத்தினால் கை உயர்த்தியது போல; பதில், ஆசிரியர் அதை விளக்கிய தருணத்துக்கே செல்லும். பலகைப் பாடத்தில், பதில் பலகையைக் காட்டி ஆசிரியரின் சொந்தக் குரலை இயக்கும்.'),
     },
     {
-      Icon: MessageCircleQuestion, title: t('The teacher answers what the lesson cannot', 'பாடத்தில் இல்லாததை ஆசிரியர் விளக்குகிறார்'),
-      text: t('A question the lesson cannot answer, or one a student wants the teacher to answer, goes to the teacher of that subject. One answer reaches every student who asked, and they can hear it read aloud.',
-        'பாடத்தில் பதில் இல்லாத கேள்வியும், ஆசிரியரிடமே கேட்க மாணவர் விரும்பும் கேள்வியும் அந்தப் பாட ஆசிரியருக்குச் செல்கின்றன. ஒரே பதில் கேட்ட எல்லா மாணவர்களையும் சென்றடைகிறது; அதைக் குரலிலும் கேட்கலாம்.'),
+      Icon: Lightbulb, title: t('KuralVizhi explains what the teacher skipped', 'ஆசிரியர் விட்டதைக் குரல்விழி விளக்குகிறது'),
+      text: t('If the teacher skipped a step or a student needs more, KuralVizhi explains it and says the explanation is its own. The question also reaches the teacher, who can confirm the explanation or answer in their own words.',
+        'ஆசிரியர் ஒரு படியை விட்டிருந்தாலோ, மாணவருக்குக் கூடுதல் விளக்கம் தேவைப்பட்டாலோ, குரல்விழி அதை விளக்கி, அது தன் சொந்த விளக்கம் என்றும் சொல்கிறது. கேள்வி ஆசிரியரையும் சென்றடைகிறது; அவர் அந்த விளக்கத்தை உறுதிசெய்யலாம், அல்லது தம் சொற்களில் பதில் சொல்லலாம்.'),
     },
     {
       Icon: BarChart3, title: t('The school sees who learned', 'யார் கற்றார்கள் என்பதைப் பள்ளி பார்க்கிறது'),
@@ -112,13 +112,13 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
     },
     {
       Icon: Sparkles, title: t('Explains beyond the class', 'வகுப்பைத் தாண்டியும் விளக்குகிறது'),
-      text: t('When the teacher skipped a step, the tutor explains it and says clearly that the explanation is its own.',
-        'ஆசிரியர் ஒரு படியை விட்டுவிட்டால், அதைக் குரல் ஆசிரியர் விளக்குகிறது. அந்த விளக்கம் தன்னுடையது என்பதையும் தெளிவாகச் சொல்கிறது.'),
+      text: t('KuralVizhi lists the steps the teacher skipped and explains them, in class videos and board lessons, saying clearly that the explanation is its own.',
+        'ஆசிரியர் விட்ட படிகளைக் குரல்விழி பட்டியலிட்டு, வகுப்பு வீடியோவிலும் பலகைப் பாடத்திலும் விளக்குகிறது. அந்த விளக்கம் தன்னுடையது என்பதையும் தெளிவாகச் சொல்கிறது.'),
     },
     {
-      Icon: MessageCircleQuestion, title: t('Questions reach the teacher', 'கேள்விகள் ஆசிரியரைச் சென்றடைகின்றன'),
-      text: t('When a lesson has no answer, the question goes to the teacher of that subject. Students hear the reply on their lessons page.',
-        'பாடத்தில் பதில் இல்லையென்றால், கேள்வி அந்தப் பாட ஆசிரியருக்குச் செல்கிறது. மாணவர்கள் அவரது பதிலைத் தங்கள் பாடங்கள் பக்கத்தில் கேட்கலாம்.'),
+      Icon: MessageCircleQuestion, title: t('The teacher stays in charge', 'ஆசிரியரே பொறுப்பு'),
+      text: t('Questions the lesson could not answer reach the teacher with KuralVizhi\'s explanation. The teacher confirms it or answers in their own words, and students hear the reply.',
+        'பாடத்தில் பதில் இல்லாத கேள்விகள், குரல்விழியின் விளக்கத்துடன் ஆசிரியரைச் சென்றடைகின்றன. ஆசிரியர் அதை உறுதிசெய்கிறார், அல்லது தம் சொற்களில் பதில் சொல்கிறார்; மாணவர்கள் அதைக் குரலில் கேட்கிறார்கள்.'),
     },
     {
       Icon: ShieldCheck, title: t('The right lessons for each person', 'ஒவ்வொருவருக்கும் உரிய பாடங்கள்'),
