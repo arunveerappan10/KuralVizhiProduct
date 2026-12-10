@@ -600,28 +600,42 @@ export default function App() {
         <Popup title={t('How it works', 'செயல்முறை')} close={() => setPanel(null)}>
           <div className="popup-body guide" lang="en">
             <p>
-              A teacher uploads a class video once. Every student in that class can then talk to it: ask in Tamil or English,
-              hear a patient explanation, and jump to the moment the teacher explained it.
+              A teacher brings a class into KuralVizhi in one of two ways. Every student in that class can then talk to it: ask in
+              Tamil or English, hear a patient explanation, and go back to the moment the teacher explained it.
             </p>
             <div>
               <UploadCloud />
               <span>
-                <strong>Upload the class</strong>
-                <small>Teachers file each class under one of their subjects and classes. KuralVizhi captures each new board, transcribes the teacher offline, and builds study notes with AI.</small>
+                <strong>Upload a class video</strong>
+                <small>Teachers file each video under one of their subjects and classes. KuralVizhi captures each new board, transcribes the teacher offline, and builds study notes with AI.</small>
+              </span>
+            </div>
+            <div>
+              <Presentation />
+              <span>
+                <strong>Or teach on the KuralVizhi board</strong>
+                <small>In Teacher Studio, press Voice and teach. Maths you say is written on the board, and each explanation is saved with your voice and linked to the board.</small>
               </span>
             </div>
             <div>
               <Mic />
               <span>
-                <strong>Pause and ask aloud</strong>
-                <small>Students see their own class’s lessons by subject. Pausing the video opens the microphone, and “play it” replays the teacher’s explanation.</small>
+                <strong>Ask aloud</strong>
+                <small>Students see their own class’s lessons by subject. Pausing a video opens the microphone, and “play it” replays the teacher’s explanation.</small>
+              </span>
+            </div>
+            <div>
+              <MessageCircleQuestion />
+              <span>
+                <strong>The teacher answers the rest</strong>
+                <small>A question a lesson cannot answer goes to the teacher of that subject, and the student hears the reply.</small>
               </span>
             </div>
             <div>
               <BarChart3 />
               <span>
                 <strong>See who is learning</strong>
-                <small>The principal sees every class, teacher and student, who has watched each lesson, and what students asked.</small>
+                <small>The principal sees every class, teacher and student, who has watched each lesson and what students asked, and adds or removes people.</small>
               </span>
             </div>
             <button className="dialog-primary" onClick={() => navigate(homeRoute(account))}>

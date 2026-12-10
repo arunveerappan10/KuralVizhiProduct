@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import {
-  Accessibility, ArrowRight, AudioLines, BarChart3, BookOpenCheck, GraduationCap, HardDrive, Languages, LogIn, Mic,
+  Accessibility, ArrowRight, AudioLines, BarChart3, BookOpenCheck, GraduationCap, HardDrive, Languages, LogIn, MessageCircleQuestion, Mic,
   PencilLine, PlayCircle, Presentation, School, ShieldCheck, Smartphone, Sparkles, Square, UploadCloud, Users, Video, Volume2,
 } from 'lucide-react'
 import { ChalkDiagram } from '../components/Artwork'
@@ -28,32 +28,46 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
       return
     }
     voice.speak(t(
-      'Welcome to KuralVizhi. A class happens once, but questions come later. A teacher uploads the class, and KuralVizhi understands the board and the teacher\'s voice. Students then ask questions aloud in Tamil or English, and hear a patient answer with the moment in class where the teacher explained it. Teachers see their own subjects, students see their own class, and the principal sees who has watched each lesson. Press Sign in to try the demo school.',
-      'குரல்விழிக்கு வரவேற்கிறோம். வகுப்பு ஒருமுறைதான் நடக்கிறது, ஆனால் கேள்விகள் பிறகுதான் எழுகின்றன. ஆசிரியர் வகுப்பைப் பதிவேற்றுகிறார். குரல்விழி பலகையையும் ஆசிரியரின் குரலையும் புரிந்துகொள்கிறது. பிறகு மாணவர்கள் தமிழிலோ ஆங்கிலத்திலோ குரலில் கேள்வி கேட்டு, பொறுமையான விளக்கத்தையும், ஆசிரியர் அதை விளக்கிய வகுப்புத் தருணத்தையும் பெறுகிறார்கள். ஆசிரியர்கள் தங்கள் பாடங்களையும், மாணவர்கள் தங்கள் வகுப்புப் பாடங்களையும் பார்க்கிறார்கள். ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள் என்பதைத் தலைமை ஆசிரியர் பார்க்கிறார். மாதிரிப் பள்ளியை முயற்சிக்க உள்நுழையுங்கள்.',
+      'Welcome to KuralVizhi. A class happens once, but questions come later. A teacher uploads a recorded class, or teaches on the KuralVizhi board, and KuralVizhi understands the board and the teacher\'s voice. Students then ask questions aloud in Tamil or English, and hear a patient answer with the moment in class where the teacher explained it. When a lesson cannot answer, the question goes to the teacher. Teachers see their own subjects, students see their own class, and the principal sees who has watched each lesson. Press Sign in to try the demo school.',
+      'குரல்விழிக்கு வரவேற்கிறோம். வகுப்பு ஒருமுறைதான் நடக்கிறது, ஆனால் கேள்விகள் பிறகுதான் எழுகின்றன. ஆசிரியர் பதிவு செய்த வகுப்பைப் பதிவேற்றுகிறார், அல்லது குரல்விழிப் பலகையில் கற்பிக்கிறார். குரல்விழி பலகையையும் ஆசிரியரின் குரலையும் புரிந்துகொள்கிறது. பிறகு மாணவர்கள் தமிழிலோ ஆங்கிலத்திலோ குரலில் கேள்வி கேட்டு, பொறுமையான விளக்கத்தையும், ஆசிரியர் அதை விளக்கிய வகுப்புத் தருணத்தையும் பெறுகிறார்கள். பாடத்தில் பதில் இல்லையென்றால், கேள்வி ஆசிரியரிடம் செல்கிறது. ஆசிரியர்கள் தங்கள் பாடங்களையும், மாணவர்கள் தங்கள் வகுப்புப் பாடங்களையும் பார்க்கிறார்கள். ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள் என்பதைத் தலைமை ஆசிரியர் பார்க்கிறார். மாதிரிப் பள்ளியை முயற்சிக்க உள்நுழையுங்கள்.',
     ))
   }
 
   const roleEntries: { role: Role; Icon: typeof GraduationCap; text: string }[] = [
     { role: 'student', Icon: GraduationCap, text: t('Ask your class lessons by voice', 'உங்கள் வகுப்புப் பாடங்களைக் குரலில் கேளுங்கள்') },
-    { role: 'teacher', Icon: Presentation, text: t('Upload classes for your subjects', 'உங்கள் பாடங்களுக்கான வகுப்புகளைப் பதிவேற்றுங்கள்') },
+    { role: 'teacher', Icon: Presentation, text: t('Upload or teach classes, and answer questions', 'வகுப்புகளைப் பதிவேற்றுங்கள் அல்லது கற்பியுங்கள், கேள்விகளுக்குப் பதில் சொல்லுங்கள்') },
     { role: 'admin', Icon: School, text: t('See every class and who watched', 'எல்லா வகுப்புகளையும், யார் பார்த்தார்கள் என்பதையும் பாருங்கள்') },
+  ]
+
+  // The two ways a class comes into KuralVizhi. Both lead to the same steps for students.
+  const ways = [
+    {
+      Icon: UploadCloud, label: t('A class you recorded', 'பதிவு செய்த வகுப்பு'), title: t('Upload a class video', 'வகுப்பு வீடியோவைப் பதிவேற்றுங்கள்'),
+      text: t('Upload the recording of a class for one of your subjects and classes. KuralVizhi keeps a photo of every new board, transcribes your voice on the school\'s own server, and writes study notes with AI.',
+        'உங்கள் பாடத்துக்கும் வகுப்புக்கும் உரிய வகுப்புப் பதிவைப் பதிவேற்றுங்கள். குரல்விழி ஒவ்வொரு புதிய பலகையையும் படமாக வைத்துக்கொள்கிறது, உங்கள் பேச்சைப் பள்ளியின் சொந்த சேவையகத்திலேயே எழுத்தாக்குகிறது, AI மூலம் பாடக் குறிப்புகளை எழுதுகிறது.'),
+    },
+    {
+      Icon: PencilLine, label: t('A class you teach live', 'நேரடியாகக் கற்பிக்கும் வகுப்பு'), title: t('Teach on the KuralVizhi board', 'குரல்விழிப் பலகையில் கற்பியுங்கள்'),
+      text: t('In Teacher Studio, press Voice and teach. The maths you say is written on the board, and each explanation is saved with your voice, linked to what you wrote or pointed at. Photos of a classroom board can be added too.',
+        'ஆசிரியர் அரங்கில் ‘Voice’ பொத்தானை அழுத்திக் கற்பியுங்கள். நீங்கள் சொல்லும் கணக்கு பலகையில் எழுதப்படும். ஒவ்வொரு விளக்கமும் உங்கள் குரலுடன் சேமிக்கப்பட்டு, நீங்கள் எழுதியதுடனோ சுட்டிக்காட்டியதுடனோ இணைக்கப்படும். வகுப்பறைப் பலகையின் படங்களையும் சேர்க்கலாம்.'),
+    },
   ]
 
   const steps = [
     {
-      Icon: UploadCloud, title: t('Upload the class', 'வகுப்பைப் பதிவேற்றுங்கள்'),
-      text: t('A teacher uploads a recorded class for one of their subjects and classes, or records explanations on the KuralVizhi board.',
-        'ஆசிரியர் தம் பாடத்துக்கும் வகுப்புக்கும் உரிய பதிவு செய்த வகுப்பைப் பதிவேற்றுகிறார், அல்லது குரல்விழிப் பலகையில் விளக்கங்களைப் பதிவு செய்கிறார்.'),
-    },
-    {
-      Icon: Sparkles, title: t('KuralVizhi understands it', 'குரல்விழி புரிந்துகொள்கிறது'),
-      text: t('It keeps a photo of every new board, transcribes the teacher on the school\'s own server, and writes study notes with AI.',
-        'ஒவ்வொரு புதிய பலகையையும் படமாக வைத்துக்கொள்கிறது, ஆசிரியரின் பேச்சைப் பள்ளியின் சொந்த சேவையகத்திலேயே எழுத்தாக்குகிறது, AI மூலம் பாடக் குறிப்புகளை எழுதுகிறது.'),
-    },
-    {
       Icon: Mic, title: t('Students ask aloud', 'மாணவர்கள் குரலில் கேட்கிறார்கள்'),
-      text: t('Pausing the video raises a hand. Students hear a patient answer and can replay the moment the teacher explained it.',
-        'வீடியோவை நிறுத்தினால் கை உயர்த்தியது போல. மாணவர்கள் பொறுமையான பதிலைக் கேட்டு, ஆசிரியர் விளக்கிய தருணத்தை மீண்டும் பார்க்கலாம்.'),
+      text: t('In Tamil or English, as often as they need. Pausing a class video raises a hand, and the answer jumps to the moment the teacher explained it. In a board lesson, the answer shows the board and plays the teacher\'s own words.',
+        'தமிழிலோ ஆங்கிலத்திலோ, தேவையான அளவு கேட்கலாம். வகுப்பு வீடியோவை நிறுத்தினால் கை உயர்த்தியது போல; பதில், ஆசிரியர் அதை விளக்கிய தருணத்துக்கே செல்லும். பலகைப் பாடத்தில், பதில் பலகையைக் காட்டி ஆசிரியரின் சொந்தக் குரலை இயக்கும்.'),
+    },
+    {
+      Icon: MessageCircleQuestion, title: t('The teacher answers what the lesson cannot', 'பாடத்தில் இல்லாததை ஆசிரியர் விளக்குகிறார்'),
+      text: t('A question the lesson cannot answer, or one a student wants the teacher to answer, goes to the teacher of that subject. One answer reaches every student who asked, and they can hear it read aloud.',
+        'பாடத்தில் பதில் இல்லாத கேள்வியும், ஆசிரியரிடமே கேட்க மாணவர் விரும்பும் கேள்வியும் அந்தப் பாட ஆசிரியருக்குச் செல்கின்றன. ஒரே பதில் கேட்ட எல்லா மாணவர்களையும் சென்றடைகிறது; அதைக் குரலிலும் கேட்கலாம்.'),
+    },
+    {
+      Icon: BarChart3, title: t('The school sees who learned', 'யார் கற்றார்கள் என்பதைப் பள்ளி பார்க்கிறது'),
+      text: t('Teachers see who watched their lessons and what was asked. The principal sees every class, teacher and student in one place, and adds or removes teachers and students.',
+        'தங்கள் பாடங்களை யார் பார்த்தார்கள், என்ன கேட்டார்கள் என்பதை ஆசிரியர்கள் பார்க்கிறார்கள். தலைமை ஆசிரியர் எல்லா வகுப்புகளையும் ஆசிரியர்களையும் மாணவர்களையும் ஒரே இடத்தில் பார்க்கிறார்; ஆசிரியர்களையும் மாணவர்களையும் சேர்க்கவும் நீக்கவும் முடியும்.'),
     },
   ]
 
@@ -65,13 +79,13 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
     },
     {
       Icon: Presentation, title: t('Teachers', 'ஆசிரியர்கள்'),
-      text: t('Explain once and let the class recording answer the repeat questions. Say the maths and it appears on the board.',
-        'ஒருமுறை விளக்குங்கள், மீண்டும் மீண்டும் வரும் கேள்விகளுக்கு வகுப்புப் பதிவே பதில் சொல்லும். கணக்கைச் சொன்னால் அது பலகையில் தோன்றும்.'),
+      text: t('Explain once and let the lesson answer the repeat questions. Say the maths and it appears on the board. What the lesson cannot answer comes to you, and one reply reaches every student who asked.',
+        'ஒருமுறை விளக்குங்கள், மீண்டும் மீண்டும் வரும் கேள்விகளுக்குப் பாடமே பதில் சொல்லும். கணக்கைச் சொன்னால் அது பலகையில் தோன்றும். பாடத்தில் பதில் இல்லாத கேள்விகள் உங்களிடம் வரும்; உங்கள் ஒரு பதில் கேட்ட எல்லா மாணவர்களையும் சென்றடையும்.'),
     },
     {
       Icon: School, title: t('Principals', 'தலைமை ஆசிரியர்கள்'),
-      text: t('See every class, teacher and student in one place: who watched each lesson, how far they got and what they asked.',
-        'எல்லா வகுப்புகளையும் ஆசிரியர்களையும் மாணவர்களையும் ஒரே இடத்தில் பாருங்கள்: ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள், எவ்வளவு தூரம் பார்த்தார்கள், என்ன கேட்டார்கள்.'),
+      text: t('See every class, teacher and student in one place: who watched each lesson, how far they got and what they asked. Add and remove teachers and students.',
+        'எல்லா வகுப்புகளையும் ஆசிரியர்களையும் மாணவர்களையும் ஒரே இடத்தில் பாருங்கள்: ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள், எவ்வளவு தூரம் பார்த்தார்கள், என்ன கேட்டார்கள். ஆசிரியர்களையும் மாணவர்களையும் சேர்க்கலாம், நீக்கலாம்.'),
     },
     {
       Icon: Users, title: t('Parents', 'பெற்றோர்'),
@@ -88,8 +102,13 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
     },
     {
       Icon: Video, title: t('Understands class videos', 'வகுப்பு வீடியோக்களைப் புரிந்துகொள்கிறது'),
-      text: t('Board photos, a transcript and AI study notes are prepared automatically after upload.',
-        'பதிவேற்றியதும் பலகைப் படங்கள், பேச்சின் எழுத்து வடிவம், AI பாடக் குறிப்புகள் தானாகத் தயாராகின்றன.'),
+      text: t('Board photos, a transcript and AI study notes are prepared after upload. Answers jump to the moment the teacher explained it.',
+        'பதிவேற்றியதும் பலகைப் படங்கள், பேச்சின் எழுத்து வடிவம், AI பாடக் குறிப்புகள் தயாராகின்றன. பதில்கள், ஆசிரியர் விளக்கிய தருணத்துக்கே செல்கின்றன.'),
+    },
+    {
+      Icon: PencilLine, title: t('Speak maths onto the board', 'பேசினால் பலகையில் எழுதும்'),
+      text: t('In Teacher Studio, press Voice and say “one plus two equals three”: 1 + 2 = 3 appears on the board, and your explanation is saved with it.',
+        'ஆசிரியர் அரங்கில் ‘Voice’ பொத்தானை அழுத்தி “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” என்று சொன்னால், பலகையில் 1 + 2 = 3 தோன்றும்; உங்கள் விளக்கமும் அதனுடன் சேமிக்கப்படும்.'),
     },
     {
       Icon: Sparkles, title: t('Explains beyond the class', 'வகுப்பைத் தாண்டியும் விளக்குகிறது'),
@@ -97,14 +116,9 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
         'ஆசிரியர் ஒரு படியை விட்டுவிட்டால், அதைக் குரல் ஆசிரியர் விளக்குகிறது. அந்த விளக்கம் தன்னுடையது என்பதையும் தெளிவாகச் சொல்கிறது.'),
     },
     {
-      Icon: PlayCircle, title: t('Jumps to the moment', 'அந்தத் தருணத்திற்கே செல்கிறது'),
-      text: t('Answers link to the moment in class, so students can hear the teacher\'s own words again.',
-        'பதில்கள் வகுப்பின் அந்தத் தருணத்துடன் இணைந்திருப்பதால், ஆசிரியரின் சொந்த வார்த்தைகளை மீண்டும் கேட்கலாம்.'),
-    },
-    {
-      Icon: PencilLine, title: t('Speak maths onto the board', 'பேசினால் பலகையில் எழுதும்'),
-      text: t('In Teacher Studio, saying “one plus two equals three” writes 1 + 2 = 3. It is optional.',
-        'ஆசிரியர் அரங்கில் “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” என்று சொன்னால் 1 + 2 = 3 என்று எழுதும். இது விருப்ப வசதி.'),
+      Icon: MessageCircleQuestion, title: t('Questions reach the teacher', 'கேள்விகள் ஆசிரியரைச் சென்றடைகின்றன'),
+      text: t('When a lesson has no answer, the question goes to the teacher of that subject. Students hear the reply on their lessons page.',
+        'பாடத்தில் பதில் இல்லையென்றால், கேள்வி அந்தப் பாட ஆசிரியருக்குச் செல்கிறது. மாணவர்கள் அவரது பதிலைத் தங்கள் பாடங்கள் பக்கத்தில் கேட்கலாம்.'),
     },
     {
       Icon: ShieldCheck, title: t('The right lessons for each person', 'ஒவ்வொருவருக்கும் உரிய பாடங்கள்'),
@@ -113,8 +127,8 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
     },
     {
       Icon: BarChart3, title: t('A dashboard for the principal', 'தலைமை ஆசிரியருக்கான பார்வைப் பலகை'),
-      text: t('Classes, teachers and students, who has watched each lesson, and who has not started yet.',
-        'வகுப்புகள், ஆசிரியர்கள், மாணவர்கள், ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள், யார் இன்னும் தொடங்கவில்லை.'),
+      text: t('Classes, teachers and students, who has watched each lesson, and who has not started yet. The principal adds and removes people.',
+        'வகுப்புகள், ஆசிரியர்கள், மாணவர்கள், ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள், யார் இன்னும் தொடங்கவில்லை. தலைமை ஆசிரியர் ஆட்களைச் சேர்க்கவும் நீக்கவும் முடியும்.'),
     },
     {
       Icon: Accessibility, title: t('Accessible by design', 'அனைவருக்குமான வடிவமைப்பு'),
@@ -166,8 +180,8 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
             <p className="home-tag"><AudioLines size={16} />{t('VOICE-FIRST LEARNING · TAMIL AND ENGLISH', 'குரல்வழிக் கற்றல் · தமிழ், ஆங்கிலம்')}</p>
             <h1 id="home-title">{t('Hear the Knowledge.', 'அறிவைக் கேளுங்கள்.')}<br /><em>{t('See the Meaning.', 'பொருளைக் காணுங்கள்.')}</em></h1>
             <p className="home-lead">
-              {t('A class happens once. Questions come later, at home, in the student\'s own language. KuralVizhi turns every recorded class into a patient voice tutor that students can ask in Tamil or English.',
-                'வகுப்பு ஒருமுறைதான் நடக்கிறது. கேள்விகள் பிறகு, வீட்டில், மாணவரின் சொந்த மொழியில் எழுகின்றன. பதிவு செய்த ஒவ்வொரு வகுப்பையும், மாணவர்கள் தமிழிலோ ஆங்கிலத்திலோ கேள்வி கேட்கக்கூடிய பொறுமையான குரல் ஆசிரியராகக் குரல்விழி மாற்றுகிறது.')}
+              {t('A class happens once. Questions come later, at home, in the student\'s own language. KuralVizhi turns every class, recorded on video or taught on its board, into a patient voice tutor that students can ask in Tamil or English.',
+                'வகுப்பு ஒருமுறைதான் நடக்கிறது. கேள்விகள் பிறகு, வீட்டில், மாணவரின் சொந்த மொழியில் எழுகின்றன. வீடியோவாகப் பதிவு செய்ததோ, அதன் பலகையில் கற்பித்ததோ, ஒவ்வொரு வகுப்பையும் மாணவர்கள் தமிழிலோ ஆங்கிலத்திலோ கேள்வி கேட்கக்கூடிய பொறுமையான குரல் ஆசிரியராகக் குரல்விழி மாற்றுகிறது.')}
             </p>
             <div className="home-actions">
               <button type="button" className="home-primary" onClick={enter}>{signInLabel}<ArrowRight size={17} /></button>
@@ -222,8 +236,22 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
         <section id="home-how" className="home-section" aria-labelledby="home-how-title">
           <div className="home-section-head">
             <h2 id="home-how-title">{t('How it works', 'செயல்முறை')}</h2>
-            <p>{t('Three steps from a recorded class to a tutor every student can talk to.', 'பதிவு செய்த வகுப்பிலிருந்து, ஒவ்வொரு மாணவரும் பேசக்கூடிய ஆசிரியர் வரை மூன்று படிகள்.')}</p>
+            <p>{t('A teacher brings a class into KuralVizhi in one of two ways. Either way, every student in that class can then ask it questions by voice.',
+              'ஆசிரியர் ஒரு வகுப்பைக் குரல்விழியில் இரண்டு வழிகளில் சேர்க்கலாம். எந்த வழியானாலும், அந்த வகுப்பின் ஒவ்வொரு மாணவரும் அதனிடம் குரலில் கேள்வி கேட்கலாம்.')}</p>
           </div>
+          <div className="home-ways">
+            {ways.map(({ Icon, label, title, text }, index) => (
+              <Fragment key={title}>
+                {index > 0 && <span className="home-or" aria-hidden="true">{t('or', 'அல்லது')}</span>}
+                <article className="home-way">
+                  <span className="home-way-label"><Icon size={16} aria-hidden="true" />{label}</span>
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </article>
+              </Fragment>
+            ))}
+          </div>
+          <h3 className="home-then">{t('Then, for every lesson', 'பிறகு, ஒவ்வொரு பாடத்துக்கும்')}</h3>
           <ol className="home-steps">
             {steps.map(({ Icon, title, text }, index) => (
               <li key={title}>
@@ -239,7 +267,7 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
         <section id="home-people" className="home-section" aria-labelledby="home-people-title">
           <div className="home-section-head">
             <h2 id="home-people-title">{t('Who it helps', 'யாருக்கு உதவும்')}</h2>
-            <p>{t('One recorded class serves the whole school community.', 'ஒரு வகுப்புப் பதிவு முழுப் பள்ளிச் சமூகத்துக்கும் உதவுகிறது.')}</p>
+            <p>{t('One class, recorded or taught on the board, serves the whole school community.', 'பதிவு செய்ததோ பலகையில் கற்பித்ததோ, ஒரு வகுப்பு முழுப் பள்ளிச் சமூகத்துக்கும் உதவுகிறது.')}</p>
           </div>
           <div className="home-people">
             {people.map(({ Icon, title, text }) => (

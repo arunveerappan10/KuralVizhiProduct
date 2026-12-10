@@ -169,6 +169,11 @@ svg.lucide {
   line-height: 1.45;
   text-align: center;
 }
+/* Small capital labels are spaced out in English. Tamil has no capitals, and spacing pulls each Tamil letter apart. */
+:lang(ta) :is(.nav-label, .sw-kicker, .sw-subject, .sw-suggestions > p, .sw-evidence-label, .sw-asked > span, .sw-recording > span,
+  .vl-kicker, .vl-source, .vl-try p, .home-tag, .home-roles h2, .home-chat-who, .home-way-label, .home-then, .auth-demo h3) {
+  letter-spacing: normal;
+}
 .visually-hidden {
   position: absolute;
   width: 1px;
