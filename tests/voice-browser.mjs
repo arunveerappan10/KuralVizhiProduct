@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { setTimeout as pause } from 'node:timers/promises'
+import { signIn } from './session.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -10,6 +11,7 @@ assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname), 'Use a lo
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
 const errors = []
 const context = await browser.newContext({ permissions: ['microphone'] })
+await signIn(context, 'teacher-kavitha')
 await context.addInitScript(() => {
   const openDevice = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
   window.voiceTest = { attempts: 0, tracks: [], mode: 'normal' }
@@ -47,47 +49,64 @@ const consent = page.getByRole('checkbox', { name: /I consent to microphone/ })
 const mode = name => page.evaluate(value => { window.voiceTest.mode = value }, name)
 const go = route => page.goto(new URL('/#/' + route, base).href)
 const group = name => console.log('PASS · ' + name)
+const endSpeech = () => page.evaluate(() => window.voiceTest.utterance?.onend?.())
+const clearRecognizer = () => page.evaluate(() => { window.voiceTest.recognizer = null })
+const nextRecognizer = () => page.waitForFunction(() => window.voiceTest.recognizer)
 
 try {
   await go('student/demo-linear')
   await mode('service-unavailable')
-  await button('Use voice').click()
+  await button('Start talking').click()
+  await endSpeech()
   await page.getByText(/microphone could not start/i).waitFor()
+  await button('Start talking').waitFor()
   await question.fill('Which number was moved?')
   await button('Submit question').click()
   await page.locator('.sw-evidence blockquote').filter({ hasText: 'Move this number to the other side.' }).waitFor()
-  group('an unavailable recognition constructor leaves student evidence and typed submission usable')
+  group('an unavailable recognition constructor ends hands-free mode and leaves typed questions usable')
 
   await mode('normal')
   for (const error of ['not-allowed', 'network']) {
-    await button('Use voice').click()
+    await clearRecognizer()
+    await button('Start talking').click()
+    await nextRecognizer()
     await page.evaluate(error => { window.voiceTest.recognizer.onerror({ error }) }, error)
     await page.getByText(error === 'network' ? /speech input could not finish/i : /microphone access was denied/i).waitFor()
-    await button('Use voice').waitFor()
+    await button('Start talking').waitFor()
   }
-  await button('Use voice').click()
+  await clearRecognizer()
+  await button('Start talking').click()
+  await nextRecognizer()
   await page.evaluate(() => {
-    const old = window.voiceTest.recognizer
-    window.voiceTest.lateResult = old.onresult
-    window.voiceTest.lateEnd = old.onend
+    const test = window.voiceTest
+    test.lateResult = test.recognizer.onresult
+    test.lateEnd = test.recognizer.onend
   })
-  await button('Listening · Stop').click()
-  await button('Use voice').click()
+  await button('Stop talking').click()
+  await clearRecognizer()
+  await button('Start talking').click()
+  await nextRecognizer()
   await page.evaluate(() => {
     const test = window.voiceTest
     test.lateResult({ results: [[{ transcript: 'old service callback' }]] })
     test.lateEnd()
   })
   assert.notEqual(await question.inputValue(), 'old service callback')
-  await button('Listening · Stop').waitFor()
+  await button('Stop talking').waitFor()
   await page.evaluate(() => {
-    const active = window.voiceTest.recognizer
+    const test = window.voiceTest
+    const active = test.recognizer
+    test.recognizer = null
     active.onresult({ results: [[{ transcript: 'Why did the teacher subtract seven?' }]] })
     active.onend()
   })
-  await button('Submit question').click()
   await page.locator('.sw-evidence blockquote').filter({ hasText: /Subtract seven from both sides/ }).waitFor()
-  group('denied permission, network failure, retry, stale callbacks and submission of dictated questions')
+  await page.waitForFunction(() => window.voiceTest.utterance?.text === 'The referenced board object is 7.')
+  assert.equal(await page.evaluate(() => window.voiceTest.recognizer), null, 'The microphone stays closed while the answer is spoken')
+  await endSpeech()
+  await nextRecognizer()
+  await button('Stop talking').click()
+  group('denied permission, network failure, stale callbacks, and a spoken question answered aloud before listening resumes')
 
   await button('Read aloud').click()
   await page.evaluate(() => { window.voiceTest.lateSpeechEnd = window.voiceTest.utterance.onend })

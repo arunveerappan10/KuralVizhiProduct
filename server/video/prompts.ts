@@ -1,0 +1,165 @@
+import * as z from 'zod/v4'
+import {
+  clock, transcriptText,
+  type LessonNotes, type TutorReply, type TutorRequest, type VideoFrame, type VideoLesson,
+} from '../../src/core'
+
+// Instructions, formats and result checks shared by every AI provider, so Claude, Gemini and a
+// local model all build the same notes and answer students in the same way.
+
+export interface FramePhoto {
+  frame: VideoFrame
+  jpeg: Buffer
+}
+
+/** Understands a class video and answers students' questions about it. */
+export interface Tutor {
+  /** A display name such as "Claude" or "Gemini". */
+  provider?: string
+  /** The model currently answering. */
+  model?: () => string
+  understand(lesson: VideoLesson, photos: FramePhoto[]): Promise<LessonNotes>
+  answer(lesson: VideoLesson, request: TutorRequest, photo?: FramePhoto): Promise<TutorReply>
+}
+
+export class TutorError extends Error {}
+
+export const notesFormat = z.object({
+  title: z.string(),
+  subject: z.string(),
+  summary: z.string(),
+  summaryTa: z.string(),
+  sections: z.array(z.object({
+    startSeconds: z.number(),
+    endSeconds: z.number(),
+    title: z.string(),
+    titleTa: z.string(),
+    teacherSaid: z.string(),
+    board: z.string(),
+    frameId: z.string(),
+    explanation: z.string(),
+  })),
+  concepts: z.array(z.object({ term: z.string(), termTa: z.string(), meaning: z.string() })),
+  gaps: z.array(z.string()),
+  questions: z.object({ en: z.array(z.string()), ta: z.array(z.string()) }),
+})
+
+export const replyFormat = z.object({
+  speech: z.string(),
+  display: z.string(),
+  source: z.enum(['teacher', 'teacher_and_tutor', 'tutor']),
+  momentSeconds: z.number(),
+})
+
+/** A format as plain JSON Schema, for APIs that take a schema object. */
+export function jsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _version, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>
+  return rest
+}
+
+/** Reads a model's JSON reply. Some models wrap JSON in a code fence. */
+export function parseJson<T>(text: string, schema: z.ZodType<T>): T {
+  const body = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
+  let value: unknown
+  try {
+    value = JSON.parse(body)
+  } catch {
+    throw new TutorError('The tutor replied in an unexpected form.')
+  }
+  const result = schema.safeParse(value)
+  if (!result.success) throw new TutorError('The tutor replied with missing or invalid fields.')
+  return result.data
+}
+
+export const understandSystem = `You prepare class videos for KuralVizhi (குரல்விழி), a voice tutor for school students in Tamil Nadu.
+Many of these students are first-generation learners who study in English but think in Tamil.
+You receive photos of the board or screen taken from a class video and an automatic transcript of the teacher's speech.
+The transcript comes from speech recognition and can contain mistakes. Correct obvious ones by using the board and the subject.`
+
+export const understandTask = `Write study notes that let a tutor answer any question a student asks about this class, by voice, in English or Tamil.
+
+- sections: the natural parts of the class in time order, usually 3 to 10. For each, give startSeconds and endSeconds, a short title in English and in Tamil, teacherSaid (a faithful summary of what the teacher said, with nothing invented), board (what is written or drawn, as plain text; copy equations and labels exactly, for example "3x + 7 = 22"), frameId (the frame that best shows that board, or "" if none does), and explanation (a detailed explanation a 14-year-old could follow, including steps the teacher skipped).
+- concepts: the key terms, each with the Tamil term used in Tamil Nadu school textbooks and a one-sentence meaning in English.
+- gaps: steps, definitions or prior knowledge the teacher assumed without explaining.
+- questions: four questions a student might ask about this class in English, and the same four in natural spoken Tamil.
+- title and subject: keep the teacher's title and subject when given. Otherwise choose short ones.
+- summary: three or four sentences in English. summaryTa: the same in simple Tamil.
+
+When the transcript and the board disagree about written content, trust the board.
+Reply with one JSON object with exactly these fields: title, subject, summary, summaryTa, sections, concepts, gaps, questions (with "en" and "ta" lists).`
+
+export const answerSystem = `You are KuralVizhi (குரல்விழி), a warm and patient voice tutor for school students in Tamil Nadu.
+The student has watched their teacher's class video and is now talking to you by voice. Many students are first-generation learners. Never make them feel slow.
+
+How to answer:
+- Reply in the language the request names. For Tamil, use simple spoken Tamil in Tamil script. Keep classroom words such as equation, formula or x in English when that is how students say them.
+- Ground every answer in the class. First check what the teacher said and wrote, using the transcript, the board and the notes. If the teacher explained it, explain it the same way and give the moment in the video.
+- If the class did not cover it, or the student needs more than the teacher gave, explain it yourself and say plainly that this part is your own explanation and not from the class video.
+- Never claim the teacher said something that is not in the transcript. If you are not sure what the student means, ask one short question back.
+- "This", "that" and "here" usually mean the board on the student's screen. A photo of it is attached when available.
+- Keep spoken answers short enough to listen to, about three to six sentences. Work through steps one at a time. End with one short question that checks understanding, or an offer such as an example, a simpler explanation or a quick quiz.
+- When asked for a quiz, ask one question at a time about this class, wait for the answer, then say whether it is right and why.
+- When asked for a summary, give the main idea and the key steps in order.
+- For requests that have nothing to do with studying, gently bring the student back to the lesson.
+
+Reply with one JSON object with these fields:
+- speech: exactly what a text-to-speech voice will say. Plain sentences only, with no markdown, lists, symbols or LaTeX. Say maths in words, for example "3x plus 7 equals 22" or "x squared", and in Tamil "3x கூட்டல் 7 சமம் 22".
+- display: the same answer for the screen. Maths symbols are fine here. Keep it short.
+- source: "teacher" when the answer comes from the class, "teacher_and_tutor" when you add your own explanation to what the class covered, "tutor" when the class did not cover it.
+- momentSeconds: where in the video the teacher deals with this, or -1 when nowhere.`
+
+const spoken = (lesson: VideoLesson) => (lesson.language === 'ta' ? 'Tamil' : 'English')
+
+/** The opening of the notes request, before the board photos. */
+export function photosIntro(lesson: VideoLesson, count: number): string {
+  return `Class video: "${lesson.title || 'untitled'}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher speaks ${spoken(lesson)}. ${count} photos of the board follow, each labelled with its frame id and time.`
+}
+
+export const photoLabel = (photo: FramePhoto) => `Frame ${photo.frame.id} at ${clock(photo.frame.at)}`
+
+/** The end of the notes request: the transcript and the task. */
+export function transcriptAndTask(lesson: VideoLesson): string {
+  const transcript = lesson.transcript.length ? transcriptText(lesson.transcript) : '(No speech was detected. Work from the board alone.)'
+  return `<transcript>\n${transcript}\n</transcript>\n\n${understandTask}`
+}
+
+/** The class material that every answer is grounded in. Providers can cache it. */
+export function material(lesson: VideoLesson): string {
+  const header = `Class video: "${lesson.title}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher speaks ${spoken(lesson)}.`
+  const notes = lesson.notes ? `\n\n<notes>\n${JSON.stringify(lesson.notes)}\n</notes>` : ''
+  const transcript = lesson.transcript.length ? transcriptText(lesson.transcript) : '(No speech was detected in this video.)'
+  return `${header}${notes}\n\n<transcript>\n${transcript}\n</transcript>`
+}
+
+export function questionText(request: TutorRequest, hasPhoto: boolean): string {
+  const where = request.atMs === undefined ? '' : `The student is at ${clock(request.atMs)} in the video.${hasPhoto ? ' The board on their screen is attached.' : ''} `
+  return `${where}Answer in ${request.language === 'ta' ? 'Tamil' : 'English'}.\n\nStudent: ${request.question}`
+}
+
+/** Keeps the parts inside the video, in time order, pointing only at real frames. */
+export function toNotes(notes: z.infer<typeof notesFormat>, lesson: VideoLesson, photos: FramePhoto[]): LessonNotes {
+  const ids = new Set(photos.map((photo) => photo.frame.id))
+  const end = lesson.durationMs
+  return {
+    ...notes,
+    sections: notes.sections.map((section) => ({
+      start: Math.max(0, Math.min(end, Math.round(section.startSeconds * 1000))),
+      end: Math.max(0, Math.min(end, Math.round(section.endSeconds * 1000))),
+      title: section.title, titleTa: section.titleTa, teacherSaid: section.teacherSaid, board: section.board,
+      frameId: ids.has(section.frameId) ? section.frameId : '',
+      explanation: section.explanation,
+    })).sort((a, b) => a.start - b.start),
+  }
+}
+
+export function toReply(reply: z.infer<typeof replyFormat>, lesson: VideoLesson): TutorReply {
+  const moment = reply.momentSeconds >= 0 ? Math.min(lesson.durationMs, Math.round(reply.momentSeconds * 1000)) : null
+  return { speech: reply.speech, display: reply.display || reply.speech, source: reply.source, momentMs: moment }
+}
+
+/** Evenly chosen photos, for providers that should not receive every frame. */
+export function somePhotos(photos: FramePhoto[], limit: number): FramePhoto[] {
+  if (photos.length <= limit) return photos
+  if (limit <= 1) return photos.slice(0, limit)
+  return Array.from({ length: limit }, (_, index) => photos[Math.round((index * (photos.length - 1)) / (limit - 1))])
+}

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { signIn } from './session.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -119,46 +120,98 @@ async function checkGeometryAndAccessibility(page) {
   console.log('PASS · right angle, hypotenuse, Tamil questions, mobile high contrast and enlarged text, keyboard timeline')
 }
 
-async function checkVoiceControls() {
+async function voicePage() {
   const context = await browser.newContext()
-  // Deterministic browser callbacks allow checking the controls without opening a microphone.
+  await signIn(context, 'student-karthik')
+  // Scripted recognition and synthesis drive the real conversation loop without a microphone or speech service.
   await context.addInitScript(() => {
-    class Dictation {
+    const test = window.voiceTest = { heard: [], spoken: [], listens: 0 }
+    class Recognizer {
       start() {
+        test.listens++
+        if (!test.heard.length) return
+        const words = test.heard.shift()
         setTimeout(() => {
-          this.onresult?.({ results: [[{ transcript: 'Which number was moved?' }]] })
+          if (words) this.onresult?.({ results: [[{ transcript: words }]] })
           this.onend?.()
-        }, 50)
+        }, 30)
       }
       abort() {}
     }
-    Object.defineProperty(window, 'SpeechRecognition', { value: Dictation, configurable: true })
+    Object.defineProperty(window, 'SpeechRecognition', { value: Recognizer, configurable: true })
     window.speechSynthesis.getVoices = () => []
     window.speechSynthesis.speak = utterance => {
-      window.testSpokenText = [...(window.testSpokenText || []), utterance.text]
+      test.spoken.push(utterance.text)
+      setTimeout(() => utterance.onend?.(), 10)
     }
-    window.speechSynthesis.cancel = () => { window.testSpeechStops = (window.testSpeechStops || 0) + 1 }
+    window.speechSynthesis.cancel = () => {}
   })
   const page = await context.newPage()
   page.on('pageerror', error => errors.push(error.message))
   page.setDefaultTimeout(10000)
+  const say = (...words) => page.evaluate(items => { window.voiceTest.heard.push(...items) }, words)
+  const spoken = () => page.evaluate(() => window.voiceTest.spoken.join(' '))
+  const hasSpoken = text => page.waitForFunction(value => window.voiceTest.spoken.join(' ').includes(value), text)
+  return { context, page, say, spoken, hasSpoken }
+}
+
+async function checkVoiceControls() {
+  const { context, page, say, spoken, hasSpoken } = await voicePage()
   await page.goto(new URL('/#/student/demo-linear', base).href)
-  await studentButton(page, 'Use voice').click()
-  await page.waitForFunction(() => document.querySelector('.sw-question-form textarea')?.value === 'Which number was moved?')
-  await studentButton(page, 'Submit question').click()
-  await studentButton(page, 'Read aloud').click()
-  assert.match(await page.evaluate(() => window.testSpokenText[0]), /Move this number.*board object is 7/)
-  await studentButton(page, 'Stop reading').click()
-  await studentButton(page, 'Read again').click()
-  assert.equal(await page.evaluate(() => window.testSpokenText.length), 2)
-  assert.equal(await page.evaluate(() => window.testSpeechStops), 1)
+  await say('Which number was moved?', 'next', 'describe the board', 'repeat', 'தமிழ்', 'ஆசிரியர் ஏன் ஏழைக் கழித்தார்?', 'நிறுத்து')
+  await studentButton(page, 'Start talking').click()
+  await hasSpoken('சரி, கேட்பதை நிறுத்திவிட்டேன்')
+  const transcript = await spoken()
+  const order = ['Ask your question about Linear Equations', 'Move this number to the other side.', 'The referenced board object is 7.',
+    'Step 2 of 5.', 'Subtract from both sides.', 'Subtract from both sides. 3x. =. 22. −. 7', 'இனி தமிழில் பேசலாம்.',
+    'இரு பக்கங்களிலிருந்தும் ஏழைக் கழிக்கிறோம்.', 'பலகையில் 7 சுட்டிக்காட்டப்பட்டுள்ளது.', 'சரி, கேட்பதை நிறுத்திவிட்டேன்']
+  let position = -1
+  for (const phrase of order) {
+    const found = transcript.indexOf(phrase, position + 1)
+    assert.ok(found > position, 'Spoken in order: ' + phrase)
+    position = found
+  }
+  assert.equal(transcript.split('Subtract from both sides. 3x. =. 22. −. 7').length, 3, 'Repeat speaks the board description again')
+  await studentButton(page, 'பேசத் தொடங்கு').waitFor()
+  assert.equal(await highlightedObject(page), '7')
+  assert.match(await page.locator('.sw-board-footer').innerText(), /இரு பக்கங்களிலும் கழித்தல்/)
+  assert.match(await page.locator('.sw-evidence blockquote').innerText(), /ஏழைக் கழிக்கிறோம்/)
+  const listens = await page.evaluate(() => window.voiceTest.listens)
+  await page.waitForTimeout(200)
+  assert.equal(await page.evaluate(() => window.voiceTest.listens), listens, 'The microphone stays closed after "stop"')
+  console.log('PASS · hands-free question, step navigation, board description, repeat, spoken Tamil switch and answer, stop')
+
+  await studentButton(page, 'English').click()
+  await say('', '', '')
+  await studentButton(page, 'Start talking').click()
+  await hasSpoken('I did not hear anything, so I have stopped listening.')
+  await studentButton(page, 'Start talking').waitFor()
+  assert.equal(await page.evaluate(() => window.voiceTest.listens), listens + 3)
+  console.log('PASS · hands-free mode stops after three silent turns and says so')
   await context.close()
-  console.log('PASS · simulated Web Speech dictation, editable question, spoken evidence and target, stop and replay')
+}
+
+async function checkVoiceLibrary() {
+  const { context, page, say, hasSpoken } = await voicePage()
+  await page.goto(new URL('/#/library', base).href)
+  await say('history', 'open the triangles lesson', 'Where is the right angle?', 'library', 'stop')
+  await studentButton(page, 'Open a lesson by voice').click()
+  await hasSpoken('I could not find that lesson.')
+  await hasSpoken('Opened Right-Angled Triangles.')
+  await hasSpoken('The referenced board object is Right angle at B.')
+  assert.equal(await highlightedObject(page), 'Right angle at B')
+  await hasSpoken('Okay, I have stopped listening.')
+  await page.getByRole('heading', { name: 'Lesson library', exact: true }).waitFor()
+  assert.match(page.url(), /#\/library$/)
+  await studentButton(page, 'Open a lesson by voice').waitFor()
+  console.log('PASS · a spoken lesson name opens the lesson, the conversation continues there and returns to the library')
+  await context.close()
 }
 
 try {
   // Temporary contexts isolate all app preferences and leave the local lesson collection untouched.
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await signIn(context, 'student-karthik')
   await context.addInitScript(() => {
     for (const property of ['SpeechRecognition', 'webkitSpeechRecognition']) {
       Object.defineProperty(window, property, { configurable: true, value: undefined })
@@ -173,6 +226,7 @@ try {
   await checkGeometryAndAccessibility(page)
   await context.close()
   await checkVoiceControls()
+  await checkVoiceLibrary()
   assert.deepEqual(errors, [], 'Unexpected browser errors')
 } finally {
   await browser.close()

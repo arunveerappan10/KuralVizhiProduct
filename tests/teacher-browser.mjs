@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdir } from 'node:fs/promises'
 import { setTimeout as pause } from 'node:timers/promises'
+import { signIn } from './session.mjs'
 
 // Opt-in browser check against a running local installation. Use a synthetic
 // microphone so the smoke test never opens a real teacher's microphone.
@@ -12,6 +13,7 @@ assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname), 'Use a lo
 const title = 'Fictional algebra workshop ' + Date.now()
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, permissions: ['microphone'] })
+await signIn(context, 'teacher-kavitha')
 await context.addInitScript(() => {
   for (const name of ['SpeechRecognition', 'webkitSpeechRecognition'])
     Object.defineProperty(window, name, { configurable: true, value: undefined })

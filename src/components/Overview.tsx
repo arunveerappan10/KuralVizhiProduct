@@ -10,6 +10,7 @@ import {
   Presentation,
   Shapes,
   Sigma,
+  UploadCloud,
 } from 'lucide-react'
 import { ChalkDiagram, LessonArt } from './Artwork'
 
@@ -22,29 +23,29 @@ export default function Overview({ navigate, tamil }: OverviewProps) {
   const t = (en: string, ta: string) => (tamil ? ta : en)
   const modes = [
     {
-      route: 'teacher',
-      Icon: Presentation,
+      route: 'upload',
+      Icon: UploadCloud,
       Art: PencilRuler,
       label: t('FOR EDUCATORS', 'ஆசிரியர்களுக்கு'),
-      title: t('Teacher Studio', 'ஆசிரியர் அரங்கு'),
+      title: t('Upload a class video', 'வகுப்பு வீடியோவைப் பதிவேற்றுங்கள்'),
       desc: t(
-        'Capture your explanations and link them to the board.',
-        'உங்கள் விளக்கங்களைப் பதிவு செய்து பலகையுடன் இணைக்கவும்.',
+        'KuralVizhi reads your board, transcribes your voice and prepares a tutor for your students.',
+        'உங்கள் பலகையைப் படித்து, குரலை எழுத்தாக்கி, மாணவர்களுக்கான குரல் ஆசிரியரைத் தயார் செய்கிறது.',
       ),
-      action: t('Open studio', 'அரங்கைத் திற'),
+      action: t('Upload video', 'பதிவேற்று'),
       className: 'teacher-mode',
     },
     {
-      route: 'student',
+      route: 'library',
       Icon: GraduationCap,
       Art: BookOpen,
       label: t('FOR LEARNERS', 'மாணவர்களுக்கு'),
       title: t('Student Workspace', 'மாணவர் பணியிடம்'),
       desc: t(
-        'Ask questions and revisit the exact moment in a lesson.',
-        'கேள்விகள் கேட்டு பாடத்தின் குறிப்பிட்ட தருணத்தை மீண்டும் பாருங்கள்.',
+        'Pause the class, ask aloud in Tamil or English, and hear a patient explanation.',
+        'வகுப்பை நிறுத்தி, தமிழிலோ ஆங்கிலத்திலோ குரலில் கேட்டு, பொறுமையான விளக்கத்தைக் கேளுங்கள்.',
       ),
-      action: t('Explore workspace', 'பணியிடத்தைத் திற'),
+      action: t('Open lessons', 'பாடங்களைத் திற'),
       className: 'student-mode',
     },
   ]
@@ -54,7 +55,7 @@ export default function Overview({ navigate, tamil }: OverviewProps) {
         <div className="hero-copy">
           <div className="hero-tag">
             <AudioLines size={16} />
-            {t('VOICE-TO-VISUAL LEARNING', 'குரல்வழிக் கற்றல்')}
+            {t('VOICE-FIRST LEARNING', 'குரல்வழிக் கற்றல்')}
           </div>
           <h1 id="hero-title">
             {t('Hear the Knowledge.', 'அறிவைக் கேளுங்கள்.')}
@@ -63,14 +64,20 @@ export default function Overview({ navigate, tamil }: OverviewProps) {
           </h1>
           <p>
             {t(
-              'Connect every spoken explanation to the equations and diagrams behind it.',
-              'ஆசிரியரின் ஒவ்வொரு விளக்கத்தையும் அதற்குரிய சமன்பாடுகள் மற்றும் வரைபடங்களுடன் இணைக்கவும்.',
+              'Upload a class video. KuralVizhi watches the board and listens to the teacher, so every student can ask questions aloud in Tamil or English and hear a patient explanation.',
+              'வகுப்பு வீடியோவைப் பதிவேற்றுங்கள். குரல்விழி பலகையைப் பார்த்து ஆசிரியரைக் கேட்கிறது. ஒவ்வொரு மாணவரும் தமிழிலோ ஆங்கிலத்திலோ குரலில் கேள்வி கேட்டு, பொறுமையான விளக்கத்தைக் கேட்கலாம்.',
             )}
           </p>
-          <button className="demo-button" onClick={() => navigate('student/demo-linear')}>
-            <Play size={15} fill="currentColor" />
-            {t('Try interactive demo', 'மாதிரிப் பாடத்தைத் திற')}
-          </button>
+          <div className="hero-actions">
+            <button className="demo-button" onClick={() => navigate('upload')}>
+              <UploadCloud size={15} />
+              {t('Upload a class video', 'வீடியோவைப் பதிவேற்று')}
+            </button>
+            <button className="demo-button demo-secondary" onClick={() => navigate('library')}>
+              <Play size={15} fill="currentColor" />
+              {t('Ask a lesson by voice', 'குரலில் கேட்டுக் கற்க')}
+            </button>
+          </div>
         </div>
         <div className="hero-visual">
           <ChalkDiagram />

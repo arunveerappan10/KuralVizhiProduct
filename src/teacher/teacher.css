@@ -167,3 +167,5 @@
   .ts-btn { padding: 8px 11px; }
   .ts-records > li { gap: 8px; padding-inline: 12px; }
 }
+
+.ts-board-speech strong { display: block; color: var(--ink, #192e2b); margin-bottom: 2px; }

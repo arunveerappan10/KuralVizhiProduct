@@ -1048,3 +1048,22 @@ html[data-contrast='high'] .mode-watermark {
     animation-duration: 0.01ms !important;
   }
 }
+
+.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.demo-button.demo-secondary { background: transparent; color: inherit; border-color: currentColor; }
+.demo-button.demo-secondary:hover { background: rgba(255, 255, 255, 0.1); }
+
+.profile-button, .signin-button { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px 4px 4px; font: inherit; font-size: 0.83rem; font-weight: 650; cursor: pointer; }
+.signin-button { padding: 7px 14px; border-radius: 8px; }
+.profile-avatar { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 0.72rem; font-weight: 750; flex-shrink: 0; }
+.profile-avatar.large { width: 52px; height: 52px; font-size: 1rem; }
+.account-info { width: 100%; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.profile-card { display: flex; gap: 14px; align-items: center; }
+.profile-card > span:last-child { display: grid; gap: 2px; }
+.profile-card small { color: var(--muted); }
+.profile-body .dialog-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.teachers-only { max-width: 640px; padding: 2rem 0; }
+.teachers-only h1 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); letter-spacing: -0.04em; margin: 0 0 0.6rem; }
+.teachers-only p { color: var(--muted); line-height: 1.6; }
+.teachers-only div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 1.2rem; }
+@media (max-width: 640px) { .profile-name { display: none; } .profile-button { padding: 3px; } }

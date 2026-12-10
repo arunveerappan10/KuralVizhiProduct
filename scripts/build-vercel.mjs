@@ -18,6 +18,8 @@ await build({
   target: 'node22',
   format: 'cjs',
   logLevel: 'warning',
+  // Class-video processing is off on Vercel. Its native packages load only when a video is processed.
+  external: ['@huggingface/transformers', 'ffmpeg-static'],
 })
 
 await writeFile(fn + '/.vc-config.json', JSON.stringify({

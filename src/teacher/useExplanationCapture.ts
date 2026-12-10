@@ -28,7 +28,11 @@ function asDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-export function useExplanationCapture(now: () => number, language: "en" | "ta") {
+/**
+ * Records one spoken explanation with its transcript. onWords receives each finished phrase and
+ * returns true when the phrase was an instruction, such as "undo", that should not join the transcript.
+ */
+export function useExplanationCapture(now: () => number, language: "en" | "ta", onWords?: (words: string) => boolean) {
   const [phase, setPhase] = useState<"idle" | "requesting" | "recording" | "finishing">("idle");
   const [transcript, setTranscript] = useState("");
   const [audioUrl, setAudioUrl] = useState<string>();
@@ -44,6 +48,8 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta") 
   const live = useRef(false);
   const clock = useRef(now);
   clock.current = now;
+  const wordsHandler = useRef(onWords);
+  wordsHandler.current = onWords;
   const speechWindow = window as SpeechWindow;
   const RecognitionApi = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
   const canRecord = typeof MediaRecorder !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
@@ -138,7 +144,9 @@ export function useExplanationCapture(now: () => number, language: "en" | "ta") 
       if (!isCurrent() || recognizer.current !== recognition) return;
       const words: string[] = [];
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) words.push(event.results[i][0].transcript.trim());
+        if (!event.results[i].isFinal) continue;
+        const phrase = event.results[i][0].transcript.trim();
+        if (phrase && !wordsHandler.current?.(phrase)) words.push(phrase);
       }
       if (words.length) setTranscript(old => [old, ...words].filter(Boolean).join(" ").slice(0, 4000));
     };

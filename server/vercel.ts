@@ -6,7 +6,7 @@ import { createApp } from './app'
 // instance stays warm. The built-in demonstration lessons are always available.
 const dataDirectory = path.resolve(process.env.DATA_DIR || '/tmp/kuralvizhi-data')
 
-const ready = createApp(dataDirectory).then(app => {
+const ready = createApp(dataDirectory, undefined, { videos: false }).then(app => {
   // HTTPS ends at Vercel's edge, so the same-origin check reads X-Forwarded-Proto.
   app.set('trust proxy', true)
   return app

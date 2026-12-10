@@ -1,10 +1,28 @@
 import express, { type ErrorRequestHandler } from 'express'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { identifier, lessonSchema } from './schema'
 import { LessonStore, RequestError, lessonByteLimit } from './store'
+import { videoRoutes } from './video/routes'
+import { VideoStore } from './video/store'
+import { whisperTranscriber, type Transcriber } from './video/transcribe'
+import { chooseTutor } from './video/providers'
+import type { Tutor } from './video/prompts'
 
-export async function createApp(dataDirectory: string, staticDirectory?: string) {
+export interface AppOptions {
+  /** Class-video uploads need ffmpeg and local speech recognition, so serverless hosts turn them off. */
+  videos?: boolean
+  transcriber?: Transcriber
+  /** Null turns the AI tutor off. By default the environment chooses Claude, Gemini or a local Ollama model. */
+  tutor?: Tutor | null
+}
+
+export async function createApp(dataDirectory: string, staticDirectory?: string, options: AppOptions = {}) {
   const store = await LessonStore.open(dataDirectory)
+  const videos = options.videos === false ? null : await VideoStore.open(path.join(dataDirectory, 'videos'), {
+    transcriber: options.transcriber ?? whisperTranscriber(path.join(dataDirectory, 'models')),
+    tutor: options.tutor !== undefined ? options.tutor : chooseTutor(),
+  })
   const app = express()
   app.disable('x-powered-by')
   app.use((_request, response, next) => {
@@ -17,11 +35,11 @@ export async function createApp(dataDirectory: string, staticDirectory?: string)
   const api = express.Router()
   api.use((request, response, next) => {
     response.set('Cache-Control', 'no-store')
-    if (request.method !== 'PUT' && request.method !== 'DELETE') return next()
+    if (request.method === 'GET' || request.method === 'HEAD') return next()
     const origin = request.get('origin')
     if (request.get('sec-fetch-site') === 'cross-site' ||
         (origin && origin !== request.protocol + '://' + request.get('host'))) {
-      throw new RequestError(403, 'Lesson changes must come from the same origin.')
+      throw new RequestError(403, 'Changes must come from the same origin.')
     }
     next()
   })
@@ -43,6 +61,7 @@ export async function createApp(dataDirectory: string, staticDirectory?: string)
     await store.delete(request.params.id)
     response.sendStatus(204)
   })
+  if (videos) api.use(videoRoutes(videos))
   api.use((_request, response) => { response.status(404).json({ error: 'API route could not be found.' }) })
   app.use('/api', api)
   if (staticDirectory) {
@@ -75,6 +94,8 @@ export async function createApp(dataDirectory: string, staticDirectory?: string)
 }
 
 export function settings() {
+  // Keys such as ANTHROPIC_API_KEY can live in a .env file next to package.json.
+  if (existsSync('.env')) process.loadEnvFile('.env')
   const port = Number(process.env.PORT || 3000)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.')
   return { port, dataDirectory: path.resolve(process.env.DATA_DIR || './data') }

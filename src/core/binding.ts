@@ -160,3 +160,21 @@ export function confirmBinding(lesson: Lesson, bindingId: string, objectId: stri
     }),
   }
 }
+
+/**
+ * Adds an explanation spoken while the teacher wrote on the board by voice. When gestures and
+ * words alone leave the reference unresolved, the explanation is about that writing.
+ */
+export function addWrittenSegment(lesson: Lesson, segment: SpeechSegment, objectId: string): Lesson {
+  const next = addSegment(lesson, segment)
+  const snapshot = [...next.snapshots].reverse()
+    .find(item => item.at <= segment.end && item.objects.some(object => object.id === objectId))
+  if (!snapshot) return next
+  return {
+    ...next,
+    bindings: next.bindings.map(binding => binding.segmentId !== segment.id || binding.status === 'confirmed' ? binding : {
+      ...binding, snapshotId: snapshot.id, objectId, status: 'confirmed', confidence: 1,
+      candidates: [{ objectId, score: 1 }], reason: 'The teacher wrote this on the board by voice while explaining it.',
+    }),
+  }
+}

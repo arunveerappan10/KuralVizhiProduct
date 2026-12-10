@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { setTimeout as pause } from 'node:timers/promises'
+import { signIn } from './session.mjs'
 
 // Opt-in, local-only test. Chromium supplies both devices, including all recorded video and audio.
 const require = createRequire(import.meta.url)
@@ -13,6 +14,7 @@ const browser = await chromium.launch({
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
 })
 const context = await browser.newContext({ permissions: ['camera', 'microphone'] })
+await signIn(context, 'teacher-kavitha')
 await context.addInitScript(() => {
   // Observe the track lifecycle while retaining the browser's real media and encoder APIs.
   const openDevice = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)

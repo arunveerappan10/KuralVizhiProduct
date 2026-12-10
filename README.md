@@ -2,11 +2,57 @@
 
 **Hear the Knowledge. See the Meaning.**
 
-**Live demo: [kuralvizhi-ai.vercel.app](https://kuralvizhi-ai.vercel.app)**. Open [Right-Angled Triangles](https://kuralvizhi-ai.vercel.app/#/student/demo-geometry) in Chrome or Edge, select **Use voice**, and ask *which one is the hypotenuse* or *கர்ணம் எது*. The two demo lessons are always available. Lessons created in Teacher Studio on the hosted copy are temporary ([details](#deploy-on-vercel)).
+A teacher uploads a recording of a class. KuralVizhi watches the board, listens to the teacher and prepares a voice tutor. A student can then pause the video at any moment, ask a question aloud in Tamil or English, and hear a patient answer. Each answer points to the moment in the class where the teacher explained it. When the teacher skipped a step or a student needs more, the tutor explains it in its own words and says so.
 
-When a teacher says “Move this number to the other side,” a transcript loses the identity of *this number*. KuralVizhi saves the spoken words, the teacher’s gesture, the selected object, and the board at that moment. A student can return to the highlighted **7** in **3x + 7 = 22** after the board has been erased.
+Voice is the main way to use KuralVizhi. A student does not need to type, read long text or find the right place in a long video. The design is for first-generation learners who study in English but think in Tamil.
 
-KuralVizhi is a local-first hackathon prototype with a teacher studio, a student lesson library, and two fictional English–Tamil demonstration lessons. Its binding and question-retrieval engines use deterministic rules and run without API keys.
+## What it does
+
+**For students**
+
+- Opening a class video starts a conversation. The tutor greets the student and listens.
+- Pausing the video works like raising a hand: the microphone opens and the tutor asks what the student wants to know.
+- Answers are spoken in the student's language. Each answer is labelled **From your class**, **Class + KuralVizhi explanation**, or **KuralVizhi's own explanation · not in the video**.
+- The video moves to the moment the answer refers to. Saying *play it* plays the teacher's explanation, and the conversation continues when it ends.
+- Students can also say *summary*, *quiz me*, *explain it more simply*, *next part*, *Tamil*, *English* or *stop*. For example, after a quiz question the tutor checks the spoken answer and explains why.
+
+**For teachers**
+
+- Upload an MP4, WebM, MOV or MKV video, or an audio recording, of up to two hours.
+- KuralVizhi takes a photo of each new state of the board, transcribes the teacher's speech on the server, and uses Claude to write study notes. The notes contain the parts of the class with their times, the board content as text, a detailed explanation of each part, the steps the teacher assumed, Tamil terms and suggested questions in both languages.
+- Review **what the tutor learned**, then publish the class to students.
+
+The earlier whiteboard studio and its two fictional English–Tamil demonstration lessons are still included. They link each spoken explanation to the board object the teacher pointed at ([details](#whiteboard-studio-and-demonstration-lessons)).
+
+**Live demo: [kuralvizhi-ai.vercel.app](https://kuralvizhi-ai.vercel.app)** shows the whiteboard demonstration lessons. Class-video upload needs the full server, which runs with Node.js or Docker Compose ([details](#deploy-on-vercel)).
+
+## Set up the AI tutor
+
+An AI model writes the study notes and answers students. Choose one and put its setting in a file named `.env` next to `package.json`:
+
+| Option | Cost | Setting | Notes |
+| --- | --- | --- | --- |
+| Gemini | Free tier | `GEMINI_API_KEY=...` | Create a key in [Google AI Studio](https://aistudio.google.com). Google can use free-tier requests to improve its products, so use consented or fictional classes. Free-tier rate limits apply. |
+| Claude | Paid | `ANTHROPIC_API_KEY=sk-ant-...` | Paid per use. The default model is `claude-opus-5-5`. |
+| Ollama | Free, offline | `OLLAMA_MODEL=gemma3` | Runs on this computer with [Ollama](https://ollama.com). Slower, and weaker in Tamil. A vision model reads the board photos. |
+
+The server reads `.env` when it starts. When several are set, Claude is used first, then Gemini, then Ollama; set `AI_PROVIDER` to choose one. With Docker Compose, set the key in the shell or in a `.env` file next to `docker-compose.yml`. **System status** in the top bar shows which AI is answering.
+
+Without any of them, uploads are still transcribed and photographed. Students then hear the teacher's own words that best match their question, with the moment to watch. This fallback finds the right part of the class when the question uses the teacher's words. It cannot explain anything itself. Speech recognition for uploaded videos runs on the server with Whisper and needs no key. All settings are listed in [the environment example](.env.example).
+
+## Demo sign-in
+
+Lessons and teaching tools need a signed-in account. The sign-in page offers a teacher or student role, a mobile number with a one-time code, and one-click demo accounts. No SMS is sent: the code is always `123456`. Everyone below is fictional.
+
+| Account | Role | Mobile | What to show |
+| --- | --- | --- | --- |
+| Kavitha Raman | Teacher, Mathematics | 90000 00101 | Upload class video and Teacher Studio |
+| Senthil Kumar | Teacher, Science | 90000 00102 | |
+| Priya S | Student, class 9 A | 90000 00201 | The interface switches to Tamil after sign-in |
+| Karthik M | Student, class 9 A | 90000 00202 | |
+| Divya P | Student, class 10 B | 90000 00203 | |
+
+Students do not see **Upload class video** or **Teacher Studio**. A student who opens a teacher page is offered the library or a teacher sign-in. The session is kept in the browser. The server does not check accounts yet, so this is not access control.
 
 ## Run with Docker Compose
 
@@ -18,7 +64,7 @@ docker compose up --build
 
 Open [KuralVizhi at localhost:3000](http://localhost:3000). The build installs dependencies, compiles the production app, and runs the automated suite. The running container serves the built React app and its API with one Express process on `0.0.0.0:3000`. Initial image and package downloads require network access. Application startup requires no external service, credentials, or `.env` file.
 
-Check service health at [the health endpoint](http://localhost:3000/api/health), or run `docker compose ps`. The named volume `lessons` stores user lessons and audio under `/app/data`. To stop the application and retain lessons, run `docker compose down`.
+Check service health at [the health endpoint](http://localhost:3000/api/health), or run `docker compose ps`. The named volume `lessons` stores user lessons, class videos, audio and the speech model under `/app/data`. To stop the application and retain lessons, run `docker compose down`.
 
 ## Run directly with Node.js
 
@@ -30,11 +76,15 @@ npm run build
 npm start
 ```
 
-Open [the application](http://localhost:3000). For development, run `npm run dev`. The local defaults are port `3000` and data directory `./data`. Set `PORT` or `DATA_DIR` in the process environment to override them. The optional names and defaults are listed in [the environment example](.env.example).
+Open [the application](http://localhost:3000). For development, run `npm run dev`.
+
+The first class video downloads the Whisper speech model (about 240 MB) into `data/models`. To download it before a demo, run `npm run prepare:speech`. Uploads after that need no network for transcription. The local defaults are port `3000` and data directory `./data`. Set `PORT` or `DATA_DIR` in the process environment to override them. The optional names and defaults are listed in [the environment example](.env.example).
 
 ### Voice input
 
 Use Chrome or Edge, and open the app at `localhost` or over HTTPS. Browsers block the microphone and speech recognition on other plain-HTTP addresses, such as `http://<server-ip>:3000`. Firefox has no speech recognition. Typed questions and explanations work in every browser.
+
+For spoken Tamil answers, use Edge, which includes natural Tamil voices. Chrome on Windows speaks Tamil only when a Tamil voice is installed on the device. Without one, Tamil answers appear as text.
 
 ## Deploy on Vercel
 
@@ -48,11 +98,27 @@ From a terminal, `npx vercel` creates a preview deployment and `npx vercel --pro
 
 On Vercel, the API runs as a serverless function ([server/vercel.ts](server/vercel.ts)) and saves lessons under `/tmp`:
 
+- Class videos are turned off. Video processing needs ffmpeg, local speech recognition and long-running work, which a serverless function cannot provide.
 - The two demonstration lessons are built in and always available.
 - Lessons created in Teacher Studio last only while a function instance stays warm. They can disappear after a quiet period or a redeployment. Use Docker Compose with its named volume for lasting storage.
 - Vercel limits each request to 4.5 MB, so a lesson with many audio clips or photos may fail to save.
 
-## Three-minute demonstration
+## Three-minute class-video demonstration
+
+Prepare a short class recording of two to five minutes, with a board that changes during the class. Upload it before the demonstration and publish it.
+
+| Time | Action | What to look for |
+| --- | --- | --- |
+| 0:00–0:40 | In **Upload class video**, show the published class and open **Review what the tutor learned**. | The parts of the class with their times, the board as text, and the steps the tutor will explain in more depth. |
+| 0:40–1:30 | Open **Lesson library**, select **Ask by voice** on the class, and ask aloud: *Why did the teacher do this step?* | The tutor speaks the answer, labels its source, and moves the video to that moment. Say *play it* to hear the teacher. |
+| 1:30–2:15 | Say *Tamil*, then ask the same kind of question in Tamil. Then ask about something the teacher did not explain. | The answer comes in Tamil. The second answer is labelled **KuralVizhi's own explanation · not in the video**. |
+| 2:15–3:00 | Play the video, pause it at a new board, and ask *What does this mean?* Then say *quiz me* and answer aloud. | Pausing opens the microphone. "This" refers to the board on screen. The quiz checks the spoken answer. |
+
+## Whiteboard studio and demonstration lessons
+
+The original prototype links a teacher's spoken explanation to the object the teacher pointed at on a digital board. When a teacher says “Move this number to the other side,” a transcript loses the identity of *this number*. KuralVizhi saves the spoken words, the teacher’s gesture, the selected object, and the board at that moment. A student can return to the highlighted **7** in **3x + 7 = 22** after the board has been erased. The binding and retrieval engines use deterministic rules and run without API keys.
+
+### Demonstration lessons in three minutes
 
 | Time | Action | What to look for |
 | --- | --- | --- |
@@ -62,23 +128,24 @@ On Vercel, the API runs as a serverless function ([server/vercel.ts](server/verc
 | 1:30–2:00 | Return to the library, open **Right-Angled Triangles**, and ask **கர்ணம் எது?** or **Which side is the hypotenuse?** | Side **AC** is highlighted in the saved diagram. The evidence identifies its length and position opposite the right angle at B. |
 | 2:00–3:00 | In **Teacher Studio**, create a **New lesson** titled *Moving a constant*, subject *Mathematics*. Add a **Number** labelled **7**. Type “Move this number to the other side.” Click the **7** while that transcript is open, then **Add explanation**. Select **Publish lesson**, wait for **Saved locally**, and open **Student view**. Ask **7**. | A real selection and transcript create a binding using the same engine as the examples. The published lesson can retrieve that quotation, object, and timestamp. |
 
-## Teacher Studio
+### Teacher Studio
 
 1. Choose **New lesson** and enter its title, subject, and language. Choose **My lessons** to reopen personal drafts and published lessons.
 2. Add text, equations, numbers, or shapes to the whiteboard. Separate terms into individual objects when students need to reference a particular term. Select an object to edit, move, or remove it. Each board change creates a new snapshot.
-3. For voice capture, obtain participants’ permission, check the consent box, and select **Start capture**. The recording indicator is visible while the microphone is active. Point to the relevant object during the explanation and select **Stop capture**. Review or type the transcript before choosing **Add explanation**. Typing an explanation and selecting its object works without microphone permission.
+3. For voice capture, obtain participants’ permission, check the consent box, and select **Start capture**. The recording indicator is visible while the microphone is active. Point to the relevant object during the explanation and select **Stop capture**. Review or type the transcript before choosing **Add explanation**. Typing an explanation and selecting its object works without microphone permission. Each capture records up to 30 seconds of audio with its transcript. KuralVizhi links that explanation to the object you pointed at, so students later get your words, your voice and the highlighted object.
+   - **Write maths on the board as I speak** is an option below the consent box. While it is on, speech such as “3x plus 7 equals 22” or “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” is written on the board as *3x + 7 = 22* or *1 + 2 = 3*. Say “write Pythagoras theorem” to write text, “undo” to remove the last writing, and “clear the board” to clear it. These instructions stay out of the transcript. The saved explanation links to the last thing written, unless your gestures point elsewhere.
 4. Use the binding review controls to inspect the saved board and select the intended target of an unresolved explanation. A teacher can also correct an existing association. **Board history** lets you inspect prior states. Select **Return to live board** to resume editing.
 5. Select **Publish lesson** to make it available in Student Workspace. **Unpublish** removes it from the student library. **Delete lesson** asks for confirmation and removes that authored lesson, including its board history and audio clips.
 
-### Physical classroom capture
+#### Physical classroom capture
 
 Choose **Open classroom capture** in Teacher Studio. Enable the camera with participant consent, or choose a local MP4 or WebM file of up to 20 MiB. Microphone audio has its own opt-in control. Select **Record video** for a clip of up to 30 seconds, then play or download the recording before closing the dialog.
 
 Use **Save board image** while viewing the camera or a video frame. Each lesson can hold up to eight JPEGs of up to 160 KiB each. Each image has a lesson timestamp, and a frame taken from playback also records its offset in the video. The source video stays in the browser. Published lessons show the saved images under **Classroom photos** in Student Workspace. Teachers can remove an image in the capture dialog. Semantic questions use teacher-authored SVG objects and confirmed explanations.
 
-## Student Workspace
+### Student Workspace
 
-Browse published lessons or search by title or subject. Each lesson has a read-only board, a navigable timeline, timestamped explanations, and a question field. Select **Use voice** and ask aloud, or type a question. Words appear in the question field while you speak. Check the transcript and submit it. Natural spoken phrasings such as *which one is the hypotenuse*, *so why did the teacher subtract seven* or *கர்ணம் எது சொல்லுங்க* retrieve the same evidence as the suggested questions. Student questions are held in page memory.
+Browse published lessons or search by title or subject. Each lesson has a read-only board, a navigable timeline, timestamped explanations, and a question field. Select **Start talking** and ask aloud. The answer is spoken and the microphone opens again for the next question. Students can also say *next*, *previous*, *describe the board*, *repeat*, *play the recording*, *help*, *library*, *தமிழ்* or *stop*. In the library, **Open a lesson by voice** opens a lesson by its spoken name. Typed questions work in every browser. Natural spoken phrasings such as *which one is the hypotenuse*, *so why did the teacher subtract seven* or *கர்ணம் எது சொல்லுங்க* retrieve the same evidence as the suggested questions. Student questions are held in page memory.
 
 Each successful answer opens a saved board version and identifies the linked object, the source quotation, the display timestamp, and the binding’s confirmation status. For the bilingual samples, **தமிழ்** displays an authored Tamil translation and preserves access to the original English quotation. **Read aloud** is synthesized speech. **Original teacher recording** appears when an actual clip is attached. The two fictional sample lessons have scripted text and gestures.
 
@@ -93,7 +160,7 @@ Each successful answer opens a saved board version and identifies the linked obj
 
 Ask an unrelated question such as *Who wrote Hamlet?* to see the missing-evidence response. The student can continue exploring the board afterward.
 
-## How binding works
+### How binding works
 
 The shared TypeScript engine in [src/core](src/core) operates on a lesson-relative clock measured in milliseconds. Board objects have stable IDs. Each significant board edit stores a labelled snapshot with copies of the objects as they existed at that time.
 
@@ -103,16 +170,30 @@ The shared TypeScript engine in [src/core](src/core) operates on a lesson-relati
 4. A confirmed binding stores the segment ID, snapshot ID, object ID, timestamp, score, and reason. Weak or competing candidates remain unresolved for teacher review. The scores express rule strength and have no probabilistic calibration.
 5. Student retrieval searches confirmed evidence using the lesson title, transcript, object labels, and concept phrases in both languages. Original-board and previous-step questions also use the timeline. Every returned explanation comes from a stored segment or its authored translation.
 
+## How the class-video tutor works
+
+1. **Upload.** The browser streams the file to the server, which stores it under `DATA_DIR/videos/<id>`. Videos are processed one at a time.
+2. **Board photos.** The bundled ffmpeg takes up to 24 evenly spaced frames. A tiny greyscale copy of each frame is compared with the next one. When two moments look the same, only the later one is kept, because teachers add to a board before they erase it.
+3. **Transcript.** ffmpeg extracts 16 kHz mono audio. Whisper (`onnx-community/whisper-small` through Transformers.js) transcribes it on the server in pieces that end at pauses. Near-silent pieces are skipped so that Whisper does not invent words.
+4. **Study notes.** The AI tutor (Claude, Gemini or an Ollama model) receives the board photos with their times and the timestamped transcript, and returns notes in a fixed JSON format. A local Ollama model receives six evenly spaced photos. The notes are checked against the video length and the real frame IDs.
+5. **Spoken answers.** For each question, the server sends the notes and transcript, the recent conversation, the photo of the board on the student's screen, and the question. With Claude the class material is a cached prompt prefix. The tutor returns the words to speak, a short written version, the source, and the moment in the video. The prompt tells it never to claim the teacher said something that is not in the transcript, and to say when an explanation is its own.
+6. **Fallback.** Without an AI provider, or when it cannot answer within 45 seconds, the server finds the stretch of transcript that best matches the question and the tutor reads it out with its time. The search treats spoken numbers as digits, matches word forms such as *subtract* and *subtracting*, and gives rare words more weight. If a Gemini model is missing or out of free quota, the next free model is tried.
+
+In the browser, the Web Speech API recognises the student's speech, and the device's voices speak the answers. The conversation loop never listens while it is speaking, thinking or playing the video, so the tutor does not hear itself or the teacher.
+
 ## Project map
 
 | Path | Responsibility |
 | --- | --- |
-| [src/core](src/core) | Domain models, session time, snapshot history, candidate ranking, evidence retrieval, bilingual fixtures |
+| [src/core](src/core) | Domain models, session time, snapshot history, candidate ranking, evidence retrieval, spoken maths for the board ([boardSpeech.ts](src/core/boardSpeech.ts)), bilingual fixtures |
 | [src/components](src/components) | Shared interactive SVG board and reusable UI |
-| [src/teacher](src/teacher) | Authoring, stateful capture, recording consent, binding review and publishing |
-| [src/student](src/student) | Published lesson browser, questions, speech controls, evidence and timeline |
+| [src/auth](src/auth) | Demonstration sign-in page, fictional teacher and student accounts, browser session |
+| [src/teacher](src/teacher) | Authoring, stateful capture, writing on the board by voice, recording consent, binding review and publishing |
+| [src/student](src/student) | Lesson library, class-video tutor ([VideoLessonPage.tsx](src/student/VideoLessonPage.tsx)), hands-free conversation loop, speech controls, evidence and timeline |
+| [src/teacher/VideoUpload.tsx](src/teacher/VideoUpload.tsx) | Class-video upload, processing progress, review of the tutor's notes, publishing |
+| [server/video](server/video) | Upload storage and processing queue, ffmpeg frames and audio, Whisper transcription, shared tutor instructions, and notes and answers with Claude, Gemini or Ollama |
 | [server](server) | Express API, validation, JSON persistence and production entry point |
-| [tests](tests) | Automated engine and server checks |
+| [tests](tests) | Automated engine, server, class-video and browser checks |
 | [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml) | Multi-stage production image, unprivileged runtime, published port, volume and health check |
 
 React, Vite, TypeScript, and Tailwind CSS provide the frontend. The client uses the browser’s speech recognition, speech synthesis, and MediaRecorder interfaces when available. Express serves the frontend and API from the same origin.
@@ -125,13 +206,28 @@ React, Vite, TypeScript, and Tailwind CSS provide the frontend. The client uses 
 | `GET /api/lessons` | Local lesson collection, including the labelled demonstration data |
 | `PUT /api/lessons/:id` | Validate and persist an authored lesson with its snapshots, segments, and bindings |
 | `DELETE /api/lessons/:id` | Remove an authored lesson and its associated content |
+| `GET /api/tutor` | Whether the AI tutor is on, its model, and the speech-recognition model |
+| `GET /api/videos` | All class videos with their status, board photos, transcript and notes |
+| `POST /api/videos?title=&subject=&language=` | Upload a class video as the raw request body with its media type. Returns HTTP 202 and starts processing |
+| `GET /api/videos/:id` | One class video, including processing stage and progress |
+| `PATCH /api/videos/:id` | Change the title or subject, or publish and unpublish |
+| `POST /api/videos/:id/ask` | Answer a question: `{ question, language, history, atMs }` |
+| `POST /api/videos/:id/retry` | Process a failed video again, or create AI notes for a ready one |
+| `GET /api/videos/:id/media` and `/frames/:frame.jpg` | The video, with range requests for seeking, and its board photos |
+| `DELETE /api/videos/:id` | Remove a class video and everything derived from it |
 
-Creating a lesson returns HTTP 201 with an assigned `revision`. Send the latest revision with subsequent saves. A conflicting edit returns HTTP 409 so another session’s work can be reloaded. Demonstration IDs are read-only. The API checks the request size, object bounds, timestamp order, references between records, and the format and container signatures of audio clips before persisting a lesson.
+Requests that change data must come from the same origin. Creating a lesson returns HTTP 201 with an assigned `revision`. Send the latest revision with subsequent saves. A conflicting edit returns HTTP 409 so another session’s work can be reloaded. Demonstration IDs are read-only. The API checks the request size, object bounds, timestamp order, references between records, and the format and container signatures of audio clips before persisting a lesson.
 
 ## Hackathon requirement map
 
 | Requirement | Where to verify it |
 | --- | --- |
+| Teacher speech written on the board | In Teacher Studio, turn on **Write maths on the board as I speak**, start a capture and say “one plus two equals three”. *1 + 2 = 3* appears on the board and the explanation links to it. |
+| Teacher and student accounts | Open the library while signed out, sign in with a demo account or the code 123456, and see each role's navigation. |
+| Voice-first learning | Open a class video. The conversation starts without typing, pausing the video opens the microphone, every answer is spoken, and *play it*, *next part*, *quiz me* and *stop* work by voice. |
+| Spoken questions in the student's language | Say *Tamil* and ask in Tamil. Claude answers in simple spoken Tamil, keeping classroom words such as *equation* in English. |
+| Understanding an uploaded class | Upload a recording and open **Review what the tutor learned**: parts with times, board text, the steps the teacher assumed, and suggested questions in English and Tamil. |
+| Explaining beyond the teacher | Ask about a step the teacher skipped. The answer is labelled **KuralVizhi's own explanation · not in the video**. |
 | Key-free deployment and persistence | Compose builds a production image, maps port 3000, checks health, and mounts a named volume. Create a lesson, restart the service, and reopen **My lessons**. |
 | Teacher capture and authoring | In Teacher Studio, create a lesson, add objects, point while recording or typing, review the association, and publish. |
 | Physical classroom capture | Use a consented camera and optional microphone, or a local video. Save a frame, publish, then open the timestamped photo in Student Workspace. |
@@ -150,14 +246,18 @@ npm test
 npm run build
 ```
 
-The engine tests exercise gesture-based and ambiguous binding, timestamp windows, stable identifiers, history after erasure, bilingual retrieval, and missing evidence. The API and persistence suite exercises saving, publishing, restart, deletion, and input validation. To check the complete application manually, start it and follow the three-minute demonstration above.
+The class-video tests run the real ffmpeg on a generated clip with a stand-in transcriber and tutor. They cover board photos, upload checks, publishing, the transcript fallback and deletion. The tutor tests run the real Anthropic SDK against a scripted network to check the requests and the parsing of replies. The engine tests exercise gesture-based and ambiguous binding, timestamp windows, stable identifiers, history after erasure, bilingual retrieval, and missing evidence. The API and persistence suite exercises saving, publishing, restart, deletion, and input validation. To check the complete application manually, start it and follow the three-minute demonstration above.
 
 ### Verified on the development machine
 
 | Check | Result |
 | --- | --- |
 | Strict TypeScript check and Vite/Express production build | Passed on Windows with Node.js 24.18.0. |
-| Automated engine and HTTP tests | All 28 passed, including key-free startup, restoration after a restart, image validation, bounded retries for transient Windows file locks, and natural spoken English and Tamil phrasings. |
+| Automated engine, HTTP, class-video and tutor tests | All 49 passed, including key-free startup, restoration after a restart, image validation, bounded retries for transient Windows file locks, natural spoken English and Tamil phrasings, class-video processing with the real ffmpeg, spoken maths in English and Tamil, and the request formats for Claude, Gemini and Ollama. |
+| Speech-to-board in Chromium 149 | Scripted speech wrote *1 + 2 = 3* and *x = 5* on the board, wrote and then undid a text item, kept instructions out of the transcript, and linked the saved explanation to *x = 5*. With the option off, nothing was written. |
+| Demo sign-in in Chromium 149 | Protected pages asked for an account. Wrong numbers and codes were refused. A student could not open teacher pages, a teacher landed on class-video upload, signing out worked, a Tamil-speaking student got the Tamil interface, and the page fitted a 390px screen. |
+| Class-video processing with real speech recognition | The production build processed a 44-second synthesized spoken lecture with three board states. It kept one photo for each board state and produced 15 timestamped transcript lines with Whisper small. A question about the homework was answered with the teacher's words and the right moment. |
+| Class-video flow in Chromium 149 | A teacher uploaded, reviewed and published a class. A student opened it, and the tutor greeted them, answered a spoken question aloud with its source and moment, played the teacher's part on *play it*, switched to Tamil, and stopped on request. Pausing the video reopened the conversation and *next part* moved to the next section. The phone layout kept the tutor under the video. Speech used a scripted provider, and a stand-in replaced Claude. |
 | Voice failure handling in Chromium 149 | Denied microphone access, network errors, stale recognition callbacks, interrupted read-aloud, missing Tamil voices and browsers without speech APIs all leave typed input working. |
 | Isolated production startup | Built a separate project copy and launched its compiled server with an empty lesson store, no `.env`, and no API credentials. The main page, JavaScript bundle, health route and both seeded lessons passed HTTP checks. |
 | Production HTTP | The application and built assets were served on port 3000. The health endpoint returned `{"status":"ok"}`. |
@@ -166,7 +266,8 @@ The engine tests exercise gesture-based and ambiguous binding, timestamp windows
 | Student workflow in Chromium 149 | Checked English and Tamil evidence, unknown questions, the original teacher quotation, and read-only navigation. Tested a 390px viewport, high contrast and 125% text. Dictation, stop and replay callbacks used a test speech provider. |
 | Classroom capture in Chromium 149 | Used synthetic camera and microphone input to exercise consent, recording, playback, file validation and timestamped image capture. Checked saved JPEGs after reload, the student photo gallery and device release on close. |
 | Written Tamil demonstration content | AI bilingual editorial review completed for eight teacher statements, eight board states and six question pairs. [Tamil review record](docs/tamil-review.md) |
-| Container execution on GitHub-hosted Ubuntu | **Passed.** The workflow built and started the app without a `.env` file, checked port 3000 in Chromium, and verified that a published lesson survived container recreation. [Successful Docker validation run for commit dedfa83](https://github.com/arunveerappan10/KuralVizhi/actions/runs/46474672702) · [Workflow](.github/workflows/docker-validation.yml) |
+| Container execution on GitHub-hosted Ubuntu | **Passed** for commit dedfa83, before class videos were added. The workflow built and started the app without a `.env` file, checked port 3000 in Chromium, and verified that a published lesson survived container recreation. [Successful Docker validation run for commit dedfa83](https://github.com/arunveerappan10/KuralVizhi/actions/runs/46474672702) · [Workflow](.github/workflows/docker-validation.yml) |
+| Not yet verified | Live responses from Claude, Gemini and Ollama, because this machine has no keys or local model. The request formats were checked against scripted replies and the published documentation. A real microphone and real voices in Chrome and Edge. A Docker build with the class-video dependencies. |
 
 The workflow builds and starts the application from a checkout without a `.env` file. It checks the health endpoint, bundled assets, published demonstrations, and real Chromium interactions on port 3000. It creates a test lesson, recreates the service, and checks that the lesson and board survive in the named volume. Failures include Compose status and container logs in the job output. The cleanup step removes the job’s containers and volume. The passing hosted job is the Docker acceptance result.
 
@@ -179,11 +280,18 @@ npm run test:teacher-browser
 npm run test:student-browser
 npm run test:classroom-browser
 npm run test:voice-browser
+npm run test:login-browser
+npm run test:board-speech-browser
+npm run build && npm run test:video-browser
 ```
+
+The class-video browser check starts its own server with a stand-in tutor, so it needs no running server or API key.
 
 ## Privacy, browser capabilities, and prototype limits
 
-- **Local access.** The prototype has no accounts or role-based authorization. Anyone with network access to this server can use its lesson API. Run it in a trusted demo environment. Public or school deployments require access controls and an appropriate retention policy.
+- **Local access.** The demonstration sign-in only changes what the interface shows. The API does not check accounts or roles, so anyone with network access to this server can use it. Run it in a trusted demo environment. Public or school deployments require access controls and an appropriate retention policy.
+- **Class videos.** Uploaded videos, board photos and transcripts stay in the server's data directory. Speech recognition for uploads runs on the server. When an API key is set, board photos, the transcript and students' questions are sent to Anthropic's API to write notes and answers. Use recordings that the teacher and students have agreed to share.
+- **AI answers.** The tutor is told to stay with what the class covered, never to invent what the teacher said, and to label its own explanations. It can still make mistakes, so students see the source of every answer and can watch the teacher's moment.
 - **Microphone and recording.** Teacher clips run for up to 30 seconds. The client accepts WebM, Ogg, and MP4 audio with a 1 MiB limit per clip. Saved recordings accompany their lesson in local storage. Use fictional or consented material. Browser dictation may send audio to the browser vendor’s speech service.
 - **Speech and languages.** Recognition needs browser support and a working microphone. Dictation can fail when the browser’s speech service is offline. Typed input and local retrieval continue to work. Synthesized playback depends on device voices. Tamil sample responses are authored translations. Newly created lessons retain their original transcript language.
 - **Classroom scope.** Digital SVG objects can be bound to speech. Saved camera and video frames are visual references for teachers and learners. Handwriting recognition and gesture interpretation would need an additional implementation.
@@ -194,6 +302,11 @@ npm run test:voice-browser
 
 | Symptom | Action |
 | --- | --- |
+| **System status** shows the AI tutor as unavailable | Add a free `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY`) to `.env` or the Compose environment and restart the server. In **Upload class video**, select **Create AI notes** for videos that were processed without a key. |
+| The first class video is slow to transcribe | The first upload downloads the Whisper model. Run `npm run prepare:speech` before a demo. On the development laptop, Whisper small transcribed speech about five times faster than real time, so a ten-minute class should take about two minutes. |
+| A class video fails while reading the video | Check that the file plays in a media player. Convert unusual formats to MP4 (H.264 and AAC), then select **Try again** or upload the converted file. |
+| Tamil answers are shown but not spoken | Use Edge, which has natural Tamil voices, or install a Tamil voice on the device. |
+| Gemini answers stop with a quota message | The free tier has per-minute and per-day limits. Wait a minute, set `GEMINI_MODEL` to another free model, or add a paid key. Students meanwhile hear the teacher's words. |
 | Port 3000 is in use | Stop the process using the port or change the host-side Compose port mapping. Direct Node runs also accept the `PORT` process environment variable. |
 | The image build cannot download packages | Check network access for Docker image pulls and npm dependency installation, then rerun the build. |
 | Docker cannot connect to its daemon | Start the local Docker engine, then run `docker compose up --build` again. Use the Node instructions when working on a machine without Docker. |

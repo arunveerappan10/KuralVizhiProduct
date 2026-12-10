@@ -3,6 +3,10 @@ services:
     build: .
     ports:
       - "3000:3000"
+    environment:
+      # Set in the shell or in a .env file next to this file. Without a key, answers quote the teacher.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     volumes:
       - lessons:/app/data
     healthcheck:

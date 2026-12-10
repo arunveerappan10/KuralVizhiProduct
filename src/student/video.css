@@ -1,0 +1,131 @@
+.vl-page, .vu-page {
+  --sw-ink: var(--ink, #162b38);
+  --sw-muted: var(--muted, #536570);
+  --sw-line: var(--line, #d9e4e0);
+  --sw-teal: var(--teal, #086d64);
+  --sw-paper: var(--surface, #fff);
+  color: var(--sw-ink);
+  min-width: 0;
+}
+.vl-page *, .vu-page * { box-sizing: border-box; }
+.vl-page button, .vu-page button { font: inherit; cursor: pointer; }
+.vl-page button:disabled, .vu-page button:disabled { opacity: .45; cursor: default; }
+.vl-page :is(button, input, summary, a):focus-visible, .vu-page :is(button, input, select, summary, a, label):focus-visible { outline: 3px solid var(--sw-teal); outline-offset: 3px; }
+
+.vl-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 1.1rem; }
+.vl-back { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--sw-line); background: var(--sw-paper); color: var(--sw-ink); border-radius: 8px; padding: 7px 12px; font-size: .82rem; font-weight: 600; }
+.vl-heading h1 { font-size: clamp(1.7rem, 3.4vw, 2.6rem); line-height: 1.1; letter-spacing: -.045em; margin: .3rem 0 .4rem; font-weight: 680; overflow-wrap: anywhere; }
+.vl-kicker { display: inline-flex; align-items: center; gap: 7px; color: var(--sw-teal); font-size: .7rem; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+.vl-meta { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 1.4rem; color: var(--sw-muted); font-size: .82rem; }
+.vl-meta span { display: inline-flex; align-items: center; gap: 6px; }
+
+.vl-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); grid-template-areas: "stage tutor" "main tutor"; gap: 1rem 1.25rem; align-items: start; }
+.vl-stage { grid-area: stage; display: grid; gap: .8rem; min-width: 0; }
+.vl-main { grid-area: main; display: grid; gap: 1rem; min-width: 0; }
+.vl-player { border-radius: 14px; overflow: hidden; background: #0d1a17; aspect-ratio: 16 / 9; }
+.vl-player video { display: block; width: 100%; height: 100%; object-fit: contain; background: #0d1a17; }
+.vl-now { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: .9rem; }
+.vl-board-text { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .82rem; background: color-mix(in srgb, var(--sw-teal) 8%, var(--sw-paper)); border: 1px solid var(--sw-line); border-radius: 6px; padding: 2px 7px; white-space: pre-wrap; }
+.vl-card { border: 1px solid var(--sw-line); background: var(--sw-paper); border-radius: 14px; padding: 1rem 1.1rem; }
+.vl-card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 .65rem; font-size: 1rem; font-weight: 650; letter-spacing: -.01em; }
+.vl-card h2 svg { color: var(--sw-teal); }
+.vl-card > p { margin: 0; line-height: 1.6; color: var(--sw-ink); }
+.vl-sections { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: .6rem; }
+.vl-sections button { display: grid; gap: 6px; width: 100%; height: 100%; text-align: left; border: 1px solid var(--sw-line); border-radius: 10px; background: var(--sw-paper); color: var(--sw-ink); padding: 6px; font-size: .82rem; line-height: 1.35; }
+.vl-sections button[aria-current="true"] { border-color: var(--sw-teal); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sw-teal) 25%, transparent); }
+.vl-sections img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: #0d1a17; }
+.vl-sections b { display: block; color: var(--sw-teal); font-size: .72rem; }
+.vl-transcript summary { cursor: pointer; font-weight: 650; }
+.vl-transcript ol { list-style: none; margin: .7rem 0 0; padding: 0; display: grid; gap: .35rem; max-height: 320px; overflow: auto; }
+.vl-transcript li { display: grid; grid-template-columns: auto 1fr; gap: 10px; font-size: .86rem; line-height: 1.5; }
+.vl-transcript li button { border: 0; background: none; color: var(--sw-teal); font-weight: 650; font-size: .78rem; padding: 1px 0; font-variant-numeric: tabular-nums; }
+
+.vl-tutor { grid-area: tutor; position: sticky; top: 1rem; display: grid; gap: .8rem; min-width: 0; }
+.vl-talk { margin: 0; padding: .9rem; border-radius: 16px; }
+.vl-talk .vl-talk-button { min-height: 72px; font-size: 1.12rem !important; }
+.vl-talk .sw-talk-icon { width: 58px; height: 58px; }
+.vl-talk.sw-talk-thinking .sw-talk-status { color: var(--sw-teal); font-weight: 650; }
+.vl-talk.sw-talk-playing .sw-talk-status { color: var(--sw-ink); }
+.vl-warning { margin: 0; font-weight: 650; }
+.vl-log { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; max-height: min(52vh, 520px); overflow: auto; }
+.vl-empty { display: flex; gap: 8px; align-items: center; color: var(--sw-muted); font-size: .86rem; padding: .7rem; border: 1px dashed var(--sw-line); border-radius: 12px; }
+.vl-empty svg { color: var(--sw-teal); flex-shrink: 0; }
+.vl-turn { border-radius: 14px; padding: .7rem .85rem; line-height: 1.55; font-size: .92rem; }
+.vl-turn p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vl-from-student { justify-self: end; max-width: 88%; background: var(--sw-ink); color: var(--sw-paper); border-bottom-right-radius: 4px; }
+.vl-from-tutor { justify-self: start; max-width: 100%; background: var(--sw-paper); border: 1px solid var(--sw-line); border-bottom-left-radius: 4px; }
+.vl-thinking { display: flex; align-items: center; gap: 8px; color: var(--sw-muted); }
+.vl-thinking svg { animation: vl-spin 1s linear infinite; }
+@keyframes vl-spin { to { transform: rotate(360deg); } }
+.vl-source { display: inline-block; margin-bottom: .35rem; font-size: .66rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; }
+.vl-source-teacher { background: color-mix(in srgb, var(--sw-teal) 12%, var(--sw-paper)); color: var(--sw-teal); }
+.vl-source-teacher_and_tutor { background: #eef0fb; color: #3b3f8f; }
+.vl-source-tutor { background: #fbf1e4; color: #8a4b0c; }
+.vl-moment { display: inline-flex; align-items: center; gap: 5px; margin-top: .5rem; border: 1px solid var(--sw-line); background: var(--sw-paper); color: var(--sw-teal); border-radius: 999px; padding: 4px 10px; font-size: .76rem; font-weight: 650; }
+.vl-try { display: grid; gap: .4rem; }
+.vl-try p { margin: 0; color: var(--sw-muted); font-size: .7rem; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+.vl-try button { text-align: left; border: 1px solid var(--sw-line); background: var(--sw-paper); color: var(--sw-ink); border-radius: 10px; padding: .5rem .7rem; font-size: .85rem; line-height: 1.4; }
+.vl-type summary { cursor: pointer; color: var(--sw-muted); font-size: .82rem; }
+.vl-type form { display: flex; gap: 6px; margin-top: .5rem; }
+.vl-type input { flex: 1; min-width: 0; border: 1px solid var(--sw-line); border-radius: 10px; padding: .6rem .75rem; font: inherit; font-size: .9rem; background: var(--sw-paper); color: var(--sw-ink); }
+.vl-type button { display: grid; place-items: center; width: 42px; border: 0; border-radius: 10px; background: var(--sw-teal); color: var(--sw-paper); }
+.vl-notice { margin: 0; font-size: .76rem; color: var(--sw-muted); line-height: 1.5; }
+
+/* Teacher upload */
+.vu-page { max-width: 1060px; }
+.vu-page h1 { font-size: clamp(1.8rem, 3.6vw, 2.7rem); line-height: 1.1; letter-spacing: -.05em; margin: .3rem 0 .4rem; font-weight: 680; }
+.vu-intro { margin: 0 0 1.5rem; color: var(--sw-muted); line-height: 1.6; max-width: 680px; }
+.vu-form { display: grid; gap: 1rem; border: 1px solid var(--sw-line); background: var(--sw-paper); border-radius: 16px; padding: 1.2rem; margin-bottom: 1.6rem; }
+.vu-drop { display: grid; place-items: center; gap: 8px; text-align: center; padding: 2rem 1rem; border: 2px dashed color-mix(in srgb, var(--sw-teal) 45%, var(--sw-line)); border-radius: 14px; background: color-mix(in srgb, var(--sw-teal) 4%, var(--sw-paper)); color: var(--sw-ink); cursor: pointer; }
+.vu-drop.vu-over { background: color-mix(in srgb, var(--sw-teal) 12%, var(--sw-paper)); }
+.vu-drop svg { color: var(--sw-teal); }
+.vu-drop strong { font-size: 1.02rem; }
+.vu-drop small { color: var(--sw-muted); }
+.vu-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.vu-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: .8rem; }
+.vu-fields label { display: grid; gap: 5px; font-size: .8rem; font-weight: 650; color: var(--sw-muted); }
+.vu-fields input, .vu-fields select { border: 1px solid var(--sw-line); border-radius: 9px; padding: .6rem .7rem; font: inherit; font-size: .92rem; color: var(--sw-ink); background: var(--sw-paper); font-weight: 500; }
+.vu-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+.vu-primary, .vu-button { display: inline-flex; align-items: center; gap: 7px; border-radius: 9px; padding: .6rem 1rem; font-size: .88rem; font-weight: 650; border: 1px solid var(--sw-line); background: var(--sw-paper); color: var(--sw-ink); text-decoration: none; }
+.vu-primary { background: var(--sw-teal); border-color: var(--sw-teal); color: var(--sw-paper); }
+.vu-danger { color: #9b3a31; }
+.vu-bar { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--sw-line) 60%, var(--sw-paper)); overflow: hidden; }
+.vu-bar span { display: block; height: 100%; background: var(--sw-teal); transition: width .3s; }
+.vu-error { margin: 0; color: #9b3a31; font-weight: 600; }
+.vu-ai { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: .7rem .85rem; border-radius: 10px; font-size: .84rem; line-height: 1.5; background: #fbf1e4; color: #6d3b08; }
+.vu-ai.vu-ai-on { background: color-mix(in srgb, var(--sw-teal) 9%, var(--sw-paper)); color: var(--sw-teal); }
+.vu-ai svg { flex-shrink: 0; margin-top: 2px; }
+.vu-list { display: grid; gap: 1rem; }
+.vu-list > h2 { margin: 0; font-size: 1.15rem; letter-spacing: -.02em; }
+.vu-item { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 1rem; border: 1px solid var(--sw-line); background: var(--sw-paper); border-radius: 14px; padding: .9rem; }
+.vu-thumb { width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; object-fit: cover; background: #0d1a17; display: grid; place-items: center; color: #9fb7ae; }
+.vu-item h3 { margin: 0 0 .25rem; font-size: 1.05rem; font-weight: 650; overflow-wrap: anywhere; }
+.vu-item-meta { margin: 0 0 .6rem; color: var(--sw-muted); font-size: .8rem; }
+.vu-badge { display: inline-block; margin-left: 8px; font-size: .66rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--sw-line) 50%, var(--sw-paper)); color: var(--sw-muted); vertical-align: middle; }
+.vu-badge.vu-live { background: color-mix(in srgb, var(--sw-teal) 14%, var(--sw-paper)); color: var(--sw-teal); }
+.vu-stages { list-style: none; margin: .4rem 0 .7rem; padding: 0; display: grid; gap: .35rem; font-size: .85rem; }
+.vu-stages li { display: flex; align-items: center; gap: 8px; color: var(--sw-muted); }
+.vu-stages li[data-state="done"] { color: var(--sw-teal); }
+.vu-stages li[data-state="active"] { color: var(--sw-ink); font-weight: 650; }
+.vu-stages li[data-state="active"] svg { animation: vl-spin 1s linear infinite; }
+.vu-summary { margin: 0 0 .7rem; line-height: 1.55; font-size: .9rem; }
+.vu-notes p { margin: .7rem 0 0; font-size: .85rem; }
+.vu-notes summary { cursor: pointer; font-size: .85rem; font-weight: 650; color: var(--sw-teal); }
+.vu-notes ol { margin: .5rem 0 0; padding-left: 1.2rem; display: grid; gap: .45rem; font-size: .85rem; line-height: 1.5; }
+
+/* Library cards for class videos */
+.sw-cover-video { position: relative; background: #0d1a17; }
+.sw-cover-video img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sw-video-label { position: absolute; left: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: rgba(13, 26, 23, .82); color: #fff; font-size: .7rem; font-weight: 700; }
+
+@media (max-width: 900px) {
+  .vl-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "tutor" "main"; }
+  .vl-tutor { position: static; }
+  .vl-log { max-height: none; }
+  .vu-item { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vl-thinking svg, .vu-stages li[data-state="active"] svg { animation: none; }
+}
+html[data-contrast="high"] .vl-source, html[data-contrast="high"] .vu-ai { border: 1px solid currentColor; }
+.vu-drop:focus-within { outline: 3px solid var(--sw-teal); outline-offset: 3px; }
