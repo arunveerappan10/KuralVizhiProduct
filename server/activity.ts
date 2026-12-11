@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { open, readFile, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
-import { applyActivity, createDemoLessons, sessionTime, type ActivityEvent, type LessonActivity } from '../src/core'
+import { applyActivity, createDemoLessons, sessionTime, studyDay, type ActivityEvent, type LessonActivity } from '../src/core'
 import { demoAccounts, isStudent, studentGrade } from '../src/auth/accounts'
 import { replaceLessonFile } from './store'
 
@@ -13,6 +13,7 @@ function looksValid(record: unknown): record is LessonActivity {
   const item = record as LessonActivity
   return Boolean(item) && typeof item.studentId === 'string' && typeof item.lessonId === 'string'
     && typeof item.lastAt === 'string' && Number.isFinite(item.timeMs) && Array.isArray(item.recent)
+    && (item.daily === undefined || (typeof item.daily === 'object' && item.daily !== null && !Array.isArray(item.daily)))
 }
 
 /** A stable number from 0 to 1 for a piece of text, so sample history is the same on every start. */
@@ -57,6 +58,8 @@ export function sampleActivity(now = new Date()): LessonActivity[] {
         lastAt: new Date(lastAt).toISOString(),
         opens: 1 + Math.floor(spread * 3),
         timeMs: Math.round((2 + chance * 7) * 60_000),
+        // The sample's study time all falls on its last day.
+        daily: { [studyDay(lastAt)]: Math.round((2 + chance * 7) * 60_000) },
         furthestMs: Math.round(duration * reached),
         questions,
         recent: Array.from({ length: questions }, (_, index) => {

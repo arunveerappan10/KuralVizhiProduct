@@ -26,8 +26,12 @@ const name = z.string().max(200).transform(tidy)
   .pipe(z.string().min(2, 'Enter a name of at least two letters.').max(60, 'Names can be up to 60 characters.'))
 const tamilName = z.string().max(200).transform(tidy).pipe(z.string().max(60, 'Names can be up to 60 characters.'))
 // Accepts 98765 43210, +91 98765 43210 and 098765 43210.
-const mobile = z.string().max(24).transform((value) => value.replace(/[\s-]/gu, '').replace(/^(?:\+91|91|0)(?=\d{10}$)/u, ''))
+const digitsOf = (value: string) => value.replace(/[\s-]/gu, '').replace(/^(?:\+91|91|0)(?=\d{10}$)/u, '')
+const mobile = z.string().max(24).transform(digitsOf)
   .pipe(z.string().regex(/^[6-9]\d{9}$/u, 'Enter a 10-digit mobile number that starts with 6, 7, 8 or 9.'))
+// A parent's number is optional. Brothers and sisters can share one, so it need not be unique.
+const parentMobile = z.string().max(24).transform(digitsOf)
+  .pipe(z.string().regex(/^(?:[6-9]\d{9})?$/u, 'Enter the parent’s 10-digit mobile number, or leave it empty.'))
 
 const newPersonSchema = z.discriminatedUnion('role', [
   z.object({
@@ -36,7 +40,7 @@ const newPersonSchema = z.discriminatedUnion('role', [
     classIds: z.array(classId).min(1, 'Choose at least one class.').max(allClasses.length),
     classTeacherOf: classId.optional(),
   }).strict(),
-  z.object({ role: z.literal('student'), name, nameTa: tamilName.optional(), phone: mobile, language, classId }).strict(),
+  z.object({ role: z.literal('student'), name, nameTa: tamilName.optional(), phone: mobile, language, classId, parentPhone: parentMobile.optional() }).strict(),
 ], { error: 'Choose whether to add a teacher or a student.' })
 type PersonDetails = z.infer<typeof newPersonSchema>
 
@@ -60,13 +64,19 @@ const fileSchema = z.object({
     z.object({
       ...stored, role: z.literal('teacher'), subjects: z.array(z.enum(subjectIds)), classIds: savedClasses, classTeacherOf: savedClass.optional(),
     }).transform(({ classTeacherOf, ...teacher }): Teacher => (classTeacherOf && teacher.classIds.includes(classTeacherOf) ? { ...teacher, classTeacherOf } : teacher)),
-    z.object({ ...stored, role: z.literal('student'), classId: savedClass }),
+    z.object({ ...stored, role: z.literal('student'), classId: savedClass, parentPhone: z.string().regex(/^\d{10}$/u).optional() }),
   ])).max(maximumPeople),
   pins: z.record(z.string(), pinRecordSchema).optional(),
 })
 
 /** A teacher or student with the sign-in PIN they were just given. Only the principal sees it, once. */
 export interface IssuedPin { person: Account; pin: string }
+
+/** A row of the principal's file that was not added, by its place in the list sent, and why. */
+export interface ImportProblem { row: number; message: string }
+
+/** At most this many people are added from one file, so that making their PINs stays quick. */
+export const maximumImport = 500
 
 function withoutLead(teacher: Teacher): Teacher {
   const { classTeacherOf: _lead, ...rest } = teacher
@@ -78,7 +88,9 @@ function personFrom(details: PersonDetails, kept: { id: string; color: string; f
   const base = {
     ...kept, name: details.name, nameTa: details.nameTa || details.name, phone: details.phone, language: details.language,
   }
-  if (details.role === 'student') return { ...base, role: 'student', classId: details.classId }
+  if (details.role === 'student') {
+    return { ...base, role: 'student', classId: details.classId, ...(details.parentPhone ? { parentPhone: details.parentPhone } : {}) }
+  }
   // Subjects and classes are kept in timetable and school order.
   const classIds = [...new Set(details.classIds)].map(classById).filter((item): item is SchoolClass => item !== undefined)
     .sort(compareClasses).map((item) => item.id)
@@ -165,12 +177,77 @@ export class PeopleStore {
   }
 
   /** The school list with the person in place. A new class teacher takes over the class from the previous one. */
-  private withPerson(person: Account): Account[] {
+  private withPerson(person: Account, people = this.people): Account[] {
     const lead = person.role === 'teacher' ? person.classTeacherOf : undefined
-    const others = this.people.filter((other) => other.id !== person.id)
+    const others = people.filter((other) => other.id !== person.id)
       .map((other) => lead && other.role === 'teacher' && other.classTeacherOf === lead ? withoutLead(other) : other)
-    const place = this.people.findIndex((other) => other.id === person.id)
+    const place = people.findIndex((other) => other.id === person.id)
     return place < 0 ? [...others, person] : [...others.slice(0, place), person, ...others.slice(place)]
+  }
+
+  /** New PINs for these people, hashed side by side, and the PINs, which are returned only this once. */
+  private async withNewPins(people: Account[]): Promise<{ pins: Map<string, PinRecord>; issued: IssuedPin[] }> {
+    const made = await Promise.all(people.map(async (person) => {
+      const pin = newPin()
+      return { person, pin, record: await pinRecord(pin) }
+    }))
+    const pins = new Map(this.pins)
+    for (const { person, record } of made) pins.set(person.id, record)
+    return { pins, issued: made.map(({ person, pin }) => ({ person, pin })) }
+  }
+
+  /**
+   * Adds the teachers or students in the principal's file, each with their own sign-in PIN. Rows with a problem are
+   * left out and reported, and the rest are added together. With `check`, nothing is added: the rows are only checked.
+   */
+  addMany(inputs: unknown[], check = false): Promise<{ added: IssuedPin[]; problems: ImportProblem[] }> {
+    if (inputs.length > maximumImport) return Promise.reject(new RequestError(400, `Add up to ${maximumImport} people at a time.`))
+    return this.serialize(async () => {
+      const problems: ImportProblem[] = []
+      const accepted: Account[] = []
+      const phones = new Set<string>()
+      const leads = new Set<string>()
+      inputs.forEach((input, row) => {
+        const result = newPersonSchema.safeParse(input)
+        const problem = (message: string) => problems.push({ row, message })
+        if (!result.success) return problem(result.error.issues[0].message)
+        const details = result.data
+        const owner = this.people.find((person) => person.phone === details.phone)
+        if (owner) return problem(`This mobile number already belongs to ${owner.name}.`)
+        if (phones.has(details.phone)) return problem('Another row has the same mobile number.')
+        const lead = details.role === 'teacher' ? details.classTeacherOf : undefined
+        if (lead && leads.has(lead)) return problem('Another row makes someone class teacher of the same class.')
+        if (this.people.length + accepted.length >= maximumPeople) return problem('The school list is full. Remove someone to add another person.')
+        try {
+          accepted.push(personFrom(details, {
+            id: details.role + '-' + randomUUID().replace(/-/gu, '').slice(0, 10), color: colorFor(this.people.length + accepted.length),
+          }))
+        } catch (error) {
+          return problem(error instanceof Error ? error.message : 'This row could not be added.')
+        }
+        phones.add(details.phone)
+        if (lead) leads.add(lead)
+      })
+      if (check || !accepted.length) return { added: [], problems }
+      const { pins, issued } = await this.withNewPins(accepted)
+      await this.save(accepted.reduce((people, person) => this.withPerson(person, people), this.people), pins)
+      return { added: issued, problems }
+    })
+  }
+
+  /**
+   * New PINs for every student in a class, for example when the printed slips are lost. Their old PINs, or the demo
+   * PIN, stop working, and the sessions they began before end.
+   */
+  newClassPins(classId: string): Promise<IssuedPin[]> {
+    return this.serialize(async () => {
+      if (!classById(classId)) throw new RequestError(404, 'This class is not in the school.')
+      const students = this.people.filter((person) => person.role === 'student' && person.classId === classId)
+      if (!students.length) throw new RequestError(404, 'This class has no students.')
+      const { pins, issued } = await this.withNewPins(students)
+      await this.save(this.people, pins)
+      return issued
+    })
   }
 
   /** Adds a teacher or a student, with their own sign-in PIN. */

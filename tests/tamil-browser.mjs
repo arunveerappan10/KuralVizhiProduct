@@ -15,7 +15,8 @@ const errors = []
 // Words kept in English in the Tamil interface: the product's name, names of other products and file formats, the PIN,
 // the language choice "English", and keyboard keys. Names with digits, dots, dashes or underscores, such as Node.js,
 // .env or GEMINI_API_KEY, single letters, and triangle vertices such as ABC are allowed too.
-const allowed = new Set(['KuralVizhi', 'AI', 'PIN', 'English', 'Tab', 'Enter', 'Gemini', 'Ollama', 'Docker', 'Claude', 'WebM', 'MOV', 'MKV', 'MiB', 'KiB', 'MB'])
+const allowed = new Set(['KuralVizhi', 'AI', 'PIN', 'English', 'Tab', 'Enter', 'Gemini', 'Ollama', 'Docker', 'Claude', 'WebM', 'MOV', 'MKV', 'MiB', 'KiB', 'MB',
+  'WhatsApp', 'Excel', 'Google', 'Sheets', 'CSV'])
 const englishWords = (text) => (text.replace(/\bhttps?:\/\/\S+/gu, ' ').match(/\.?[A-Za-z][\w.-]*/gu) ?? [])
   .filter((word) => word.length > 1 && !/[\d._-]/u.test(word) && !allowed.has(word) && !/^[A-C]{2,3}$/u.test(word))
 
@@ -172,8 +173,13 @@ try {
   await meena.getByRole('heading', { name: 'உங்கள் வகுப்பு எங்கே தடுமாறியது', exact: true }).waitFor()
   await settle(meena)
   await check(meena, 'class insights')
+  await meena.goto(url('reports'))
+  await meena.getByRole('heading', { name: 'பெற்றோருக்கான வார அறிக்கைகள்', exact: true }).waitFor()
+  await meena.locator('.pr-card').first().waitFor()
+  await settle(meena)
+  await check(meena, 'parent reports')
   await meena.close()
-  console.log('PASS · a teacher who teaches in Tamil gets Class videos, Teacher Studio and its dialogs, Student questions and Class insights in Tamil')
+  console.log('PASS · a teacher who teaches in Tamil gets Class videos, Teacher Studio and its dialogs, Student questions, Class insights and Parent reports in Tamil')
 
   // Kavitha Raman switches to Tamil and answers Nila's mathematics question. The science teacher answers too.
   const kavitha = await open('teacher', 'Continue as Kavitha Raman')
@@ -273,8 +279,43 @@ try {
   await removal.getByRole('button', { name: 'மாணவரை நீக்கு', exact: true }).click()
   await principal.getByRole('status').filter({ hasText: 'கவின் ராஜ் பள்ளியிலிருந்து நீக்கப்பட்டார்.' }).waitFor()
   await check(principal, 'students, after removing')
+
+  // Students added from a file with Tamil headings and names, their sheet of PINs, new PINs for their class, the
+  // teachers' file, and the parent reports. The test students are removed afterwards.
+  const stem = '94' + String(Date.now()).slice(-7)
+  const request = principal.context().request
+  try {
+    await principal.locator('.sd-filters').getByRole('button', { name: 'கோப்பிலிருந்து சேர்', exact: true }).click()
+    const importer = principal.getByRole('dialog', { name: 'கோப்பிலிருந்து மாணவர்களைச் சேர்' })
+    await importer.getByRole('link', { name: 'மாதிரிக் கோப்பைப் பதிவிறக்கு', exact: true }).waitFor()
+    await check(principal, 'adding students from a file')
+    const file = [
+      'பெயர்,கைபேசி,வகுப்பு,மொழி,பெற்றோர் கைபேசி', `யாழினி கா,${stem}1,8,தமிழ்,${stem}9`, `இளங்கோ மு,${stem}2,8ஆம் வகுப்பு,தமிழ்,`,
+      `,${stem}3,8,,`, `மதி சு,${stem}4,13,தமிழ்,`,
+    ].join('\r\n')
+    await importer.locator('input[type=file]').setInputFiles({ name: 'vagupu8.csv', mimeType: 'text/csv', buffer: Buffer.from(file) })
+    await importer.getByText('2 பேர் சேர்க்கத் தயார்', { exact: false }).waitFor()
+    await check(principal, 'checking a file')
+    await importer.getByRole('button', { name: '2 மாணவர்களைச் சேர்', exact: true }).click()
+    const pinSheet = principal.getByRole('dialog', { name: '2 மாணவர்கள் சேர்க்கப்பட்டனர்' })
+    await pinSheet.locator('.sd-pin-cell').first().waitFor()
+    await check(principal, 'the sheet of PINs')
+    await pinSheet.getByRole('button', { name: 'முடிந்தது', exact: true }).click()
+    await principal.locator('.sd-chips').getByRole('button', { name: '8ஆம் வகுப்பு', exact: true }).click()
+    await checkDialog(principal, 'new PINs for a class', () => principal.getByRole('button', { name: '8ஆம் வகுப்பு: புதிய PIN-கள்', exact: true }).click(), 'ரத்துசெய்')
+  } finally {
+    for (const person of await (await request.get(new URL('/api/school/people', base).href)).json()) {
+      if (person.phone.startsWith(stem)) await request.delete(new URL('/api/school/people/' + person.id, base).href, { headers: { origin: base.origin } })
+    }
+  }
+  await principal.getByRole('tab', { name: /^ஆசிரியர்கள்/ }).click()
+  await checkDialog(principal, 'adding teachers from a file', () => principal.locator('.sd-toolbar').getByRole('button', { name: 'கோப்பிலிருந்து சேர்', exact: true }).click())
+  await principal.getByRole('link', { name: 'பெற்றோர் அறிக்கைகள்', exact: true }).click()
+  await principal.locator('.pr-card').first().waitFor()
+  await settle(principal)
+  await check(principal, 'parent reports')
   await principal.close()
-  console.log('PASS · a principal who chooses Tamil gets the dashboard, every tab and panel, adding a student, the PIN slip and removal in Tamil')
+  console.log('PASS · a principal who chooses Tamil gets the dashboard, every tab and panel, adding a student, the PIN slip, removal, adding a class from a file and parent reports in Tamil')
 
   assert.ok(checked.length >= 45, 'Every screen was checked')
   assert.deepEqual(problems, [], 'English words in the Tamil interface')

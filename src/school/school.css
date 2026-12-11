@@ -194,10 +194,55 @@ html[lang="ta"] .sd-teachers td.sd-wrap { min-width: 6rem; }
 .sd-pin-state { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 0 0; color: var(--sd-muted); font-size: .84rem; }
 .sd-pin-state svg { color: var(--sd-teal); flex-shrink: 0; }
 @media print {
-  body:has(.sd-slip) * { visibility: hidden; }
-  body:has(.sd-slip) .sd-slip, body:has(.sd-slip) .sd-slip * { visibility: visible; }
-  body:has(.sd-slip) .sd-slip { position: fixed; top: 0; left: 0; width: 15cm; border-color: #000; background: #fff; color: #000; }
+  /* One person's slip, printed from its dialog. */
+  body:has(dialog[open] .sd-slip) * { visibility: hidden; }
+  body:has(dialog[open] .sd-slip) dialog[open] .sd-slip, body:has(dialog[open] .sd-slip) dialog[open] .sd-slip * { visibility: visible; }
+  body:has(dialog[open] .sd-slip) dialog[open] .sd-slip { position: fixed; top: 0; left: 0; width: 15cm; border-color: #000; background: #fff; color: #000; }
   .sd-sheet::backdrop { background: transparent; }
+}
+
+/* Adding people from a file, and the sheet of their new PINs. */
+.sd-filter-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.sd-toolbar .sd-filter-actions { margin-left: 0; }
+.sd-field-hint { color: var(--sd-muted); font-size: .76rem; font-weight: 400; line-height: 1.4; }
+.sd-import-intro { margin: 0; color: var(--sd-muted); font-size: .9rem; line-height: 1.5; }
+.sd-example :is(th, td) { white-space: nowrap; font-size: .82rem; }
+.sd-import-notes { display: grid; gap: 4px; margin: 0; padding-left: 1.2rem; color: var(--sd-muted); font-size: .84rem; line-height: 1.5; }
+.sd-import-choose { display: flex; flex-wrap: wrap; gap: 8px; }
+.sd-import-choose a.sd-button { text-decoration: none; }
+.sd-file { position: relative; cursor: pointer; }
+.sd-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.sd-file:focus-within { outline: 3px solid #af6814; outline-offset: 2px; }
+.sd-paste { display: grid; gap: 8px; }
+.sd-paste summary { width: fit-content; color: var(--sd-teal); font-size: .88rem; font-weight: 650; cursor: pointer; }
+.sd-paste textarea { width: 100%; border: 1px solid #c9d2c8; border-radius: 9px; padding: .55rem .65rem; font: inherit; font-size: .85rem; background: #fcfdfb; resize: vertical; }
+.sd-paste .sd-button { justify-self: start; }
+.sd-import-summary { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: .6rem .8rem; border-radius: 10px; background: color-mix(in srgb, var(--sd-teal) 8%, var(--sd-paper)); font-size: .88rem; line-height: 1.5; }
+.sd-import-summary.sd-import-mixed { background: #fbf1e4; color: #6d3b08; }
+.sd-import-summary svg { flex-shrink: 0; margin-top: 3px; }
+.sd-import :is(th, td) { vertical-align: top; }
+.sd-import-status { min-width: 11rem; }
+.sd-ready { display: inline-flex; align-items: center; gap: 5px; color: var(--sd-teal); font-weight: 650; }
+.sd-problem { display: inline-flex; align-items: flex-start; gap: 5px; color: #8f2d27; font-size: .84rem; line-height: 1.4; }
+.sd-problem svg { flex-shrink: 0; margin-top: 2px; }
+.sd-cell-note { display: block; color: var(--sd-muted); font-size: .76rem; }
+.sd-pin-name { display: grid; gap: 1px; }
+.sd-pin-name small { color: var(--sd-muted); font-size: .76rem; font-weight: 400; }
+.sd-nowrap { white-space: nowrap; }
+.sd-pin-cell { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .12em; white-space: nowrap; }
+.sd-row-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.sd-row-actions .sd-button { padding: .4rem .7rem; font-size: .82rem; text-decoration: none; }
+
+/* A sheet of slips or reports printed from the page body: while one is on the page, only it prints. */
+.print-sheet { display: none; --sd-ink: #192e2b; --sd-muted: #586760; --sd-teal: #126c54; --sd-line: #dce2da; --sd-paper: #fff; }
+@media print {
+  body:has(> .print-sheet) > :not(.print-sheet) { display: none !important; }
+  body > .print-sheet { display: block; color: #000; background: #fff; }
+  .ps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+  .ps-grid .sd-slip { break-inside: avoid; gap: 2.5mm; padding: 4mm 5mm; border: 1.5px dashed #000; border-radius: 8px; background: #fff; color: #000; font-size: 10pt; }
+  .ps-grid .sd-slip dl div { grid-template-columns: 27mm minmax(0, 1fr); gap: 3mm; }
+  .ps-grid .sd-slip dd.sd-pin { font-size: 18pt; }
+  .ps-grid .sd-slip-name strong { font-size: 12pt; }
 }
 
 @media (max-width: 1100px) { .sd-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

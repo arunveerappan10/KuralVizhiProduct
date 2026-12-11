@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
-  AlertTriangle, BookOpen, Check, CheckCircle2, ChevronRight, Clock3, Copy, Eye, GraduationCap, Info, KeyRound, LoaderCircle,
+  AlertTriangle, BookOpen, Check, CheckCircle2, ChevronRight, Clock3, Copy, Eye, FileUp, GraduationCap, Info, KeyRound, LoaderCircle,
   MessageCircleQuestion, Pencil, Presentation, Printer, RefreshCw, Save, School, Search, Trash2, TrendingUp, UserPlus, Users, Video, X,
 } from 'lucide-react'
 import {
@@ -15,6 +15,9 @@ import { addPerson, listDoubts, listPeople, removePerson, resetPin, schoolReport
 import { problemText, useWords } from '../i18n'
 import { partName, QuestionMapView, TimeSavedBand } from '../components/Insights'
 import { demoTitle } from '../student/tamilDemo'
+import { Sheet } from './Sheet'
+import { ConfirmClassPins, ImportPeople, PinSheet, SignInSlip } from './BulkAdd'
+import { pinMessage } from './pinShare'
 import './school.css'
 
 type Tab = 'classes' | 'teachers' | 'students' | 'lessons'
@@ -78,29 +81,6 @@ function Progress({ value }: { value: number }) {
   return <span className="sd-progress"><span className="sd-bar" aria-hidden="true"><i style={{ width: percent(value) }} /></span>{percent(value)}</span>
 }
 
-/** A modal panel. A form keeps it open when the backdrop is clicked, so typing is never lost. */
-function Sheet({ title, subtitle, close, children, form = false }: { title: string; subtitle: string; close: () => void; children: ReactNode; form?: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const { t } = useWords()
-  useEffect(() => {
-    const element = ref.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
-  return (
-    <dialog ref={ref} className={'sd-sheet' + (form ? ' sd-sheet-form' : '')} aria-label={title} onCancel={(event) => { event.preventDefault(); close() }}
-      onClick={(event) => { if (!form && event.target === ref.current) close() }}>
-      <div className="sd-sheet-inner">
-        <header>
-          <div><h2>{title}</h2><p>{subtitle}</p></div>
-          <button type="button" className="sd-icon" onClick={close} aria-label={t('Close', 'மூடு')}><X size={19} /></button>
-        </header>
-        {children}
-      </div>
-    </dialog>
-  )
-}
-
 /** The principal adds a teacher or a student, or changes one. There is one class for each standard from 1 to 10. */
 function PersonForm({ role, person, teachers, close, onSaved }: {
   role: 'teacher' | 'student'
@@ -123,10 +103,13 @@ function PersonForm({ role, person, teachers, close, onSaved }: {
   const [subjects, setSubjects] = useState<SubjectId[]>(own?.subjects ?? [])
   const [classIds, setClassIds] = useState<string[]>(own?.classIds.filter((id) => classById(id)) ?? [])
   const [lead, setLead] = useState(own?.classTeacherOf ?? '')
+  const [parentPhone, setParentPhone] = useState(person?.role === 'student' && person.parentPhone ? formatPhone(person.parentPhone) : '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const digits = phone.replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, '')
+  const toDigits = (text: string) => text.replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10}$)/, '')
+  const digits = toDigits(phone)
   const validPhone = /^[6-9]\d{9}$/.test(digits)
+  const parentDigits = toDigits(parentPhone)
   const currentLead = lead ? teachers.find((item) => item.classTeacherOf === lead && item.id !== person?.id) : undefined
   const untaught = !teacher && classId && !teachers.some((item) => item.classIds.includes(classId)) ? classById(classId) : undefined
   const toggle = <T,>(list: T[], value: T, on: boolean) => (on ? [...list, value] : list.filter((item) => item !== value))
@@ -137,7 +120,8 @@ function PersonForm({ role, person, teachers, close, onSaved }: {
       : !validPhone ? t('Enter a 10-digit mobile number that starts with 6, 7, 8 or 9.', '6, 7, 8 அல்லது 9-இல் தொடங்கும் 10 இலக்கக் கைபேசி எண்ணை உள்ளிடுங்கள்.')
         : teacher && !subjects.length ? t('Choose at least one subject.', 'குறைந்தது ஒரு பாடப்பிரிவைத் தேர்ந்தெடுங்கள்.')
           : teacher && !classIds.length ? t('Choose at least one class.', 'குறைந்தது ஒரு வகுப்பைத் தேர்ந்தெடுங்கள்.')
-            : !teacher && !classId ? t('Choose the student’s class.', 'மாணவரின் வகுப்பைத் தேர்ந்தெடுங்கள்.') : ''
+            : !teacher && !classId ? t('Choose the student’s class.', 'மாணவரின் வகுப்பைத் தேர்ந்தெடுங்கள்.')
+              : !teacher && parentDigits && !/^[6-9]\d{9}$/.test(parentDigits) ? t('Enter the parent’s 10-digit mobile number, or leave it empty.', 'பெற்றோரின் 10 இலக்கக் கைபேசி எண்ணை உள்ளிடுங்கள், அல்லது காலியாக விடுங்கள்.') : ''
     if (problem) {
       setError(problem)
       return
@@ -146,7 +130,7 @@ function PersonForm({ role, person, teachers, close, onSaved }: {
     setError('')
     const details: NewPerson = teacher
       ? { role: 'teacher', name, nameTa, phone: digits, language, subjects, classIds, ...(lead ? { classTeacherOf: lead } : {}) }
-      : { role: 'student', name, nameTa, phone: digits, language, classId }
+      : { role: 'student', name, nameTa, phone: digits, language, classId, parentPhone: parentDigits }
     try {
       if (person) onSaved(await updatePerson(person.id, details))
       else {
@@ -186,6 +170,12 @@ function PersonForm({ role, person, teachers, close, onSaved }: {
                 <option value="" disabled>{t('Choose a class', 'வகுப்பைத் தேர்ந்தெடுங்கள்')}</option>
                 {allClasses.map((item) => <option key={item.id} value={item.id}>{classLabel(item, tamil)}</option>)}
               </select>
+            </label>
+          )}
+          {!teacher && (
+            <label><span>{t('Parent’s mobile', 'பெற்றோரின் கைபேசி')} <span className="sd-optional">{t('(optional)', '(விருப்பம்)')}</span></span>
+              <span className="sd-phone"><span aria-hidden="true">+91</span><input inputMode="numeric" autoComplete="off" value={parentPhone} maxLength={14} aria-describedby="sd-parent-hint" onChange={(event) => setParentPhone(event.target.value)} /></span>
+              <small id="sd-parent-hint" className="sd-field-hint">{t('Weekly reports go here. Leave it empty when the student’s number is a parent’s phone.', 'வார அறிக்கைகள் இந்த எண்ணுக்குச் செல்லும். மாணவரின் எண் பெற்றோரின் கைபேசியாக இருந்தால் காலியாக விடுங்கள்.')}</small>
             </label>
           )}
         </div>
@@ -287,25 +277,11 @@ function ConfirmRemove({ person, close, onRemoved }: { person: Teacher | Student
   )
 }
 
-/** The sign-in page for the person's role on this site. */
-const signInAddress = (person: Account) => `${window.location.origin}/#/login/${person.role === 'admin' ? 'principal' : person.role}`
-
-/** The message that goes with a new PIN, in the language the person uses. */
-function pinMessage(person: Account, pin: string): string {
-  const address = signInAddress(person)
-  return person.language === 'ta'
-    ? `${demoSchool.nameTa}\n${person.nameTa} (${describeAccount(person, true)}) குரல்விழியில் உள்நுழைய: ${address} திறந்து, கைபேசி எண் ${formatPhone(person.phone)}, PIN ${pin} உள்ளிடுங்கள்.\n`
-      + 'இந்த PIN-ஐ யாரிடமும் பகிர வேண்டாம். மறந்துவிட்டால், தலைமை ஆசிரியரிடம் புதிய PIN கேளுங்கள்.'
-    : `${demoSchool.name}\nTo sign in to KuralVizhi, ${person.name} (${describeAccount(person)}) opens ${address} and enters the mobile number ${formatPhone(person.phone)} and the PIN ${pin}.\n`
-      + 'Keep this PIN private. If it is forgotten, ask the principal for a new one.'
-}
-
 /** A new PIN, shown once, to give to the person on a printed slip or in a message. */
 function PinSlip({ issued, added, close }: { issued: IssuedPin; added: boolean; close: () => void }) {
   const { t, tamil } = useWords()
   const { person, pin } = issued
   const slipTamil = person.language === 'ta'
-  const slip = (en: string, ta: string) => (slipTamil ? ta : en)
   const [copied, setCopied] = useState<'' | 'done' | 'failed'>('')
   const message = pinMessage(person, pin)
   async function copy() {
@@ -320,16 +296,7 @@ function PinSlip({ issued, added, close }: { issued: IssuedPin; added: boolean; 
   return (
     <Sheet form title={added ? t(`${person.name} can sign in now`, `${person.nameTa} இப்போது உள்நுழையலாம்`) : t(`New PIN for ${person.name}`, `${person.nameTa}: புதிய PIN`)}
       subtitle={`${describeAccount(person, tamil)} · +91 ${formatPhone(person.phone)}`} close={close}>
-      <section className="sd-slip" aria-label={t('Sign-in slip', 'உள்நுழைவுச் சீட்டு')} lang={person.language}>
-        <p className="sd-slip-school">{slip(demoSchool.name, demoSchool.nameTa)}</p>
-        <p className="sd-slip-name"><strong>{slip(person.name, person.nameTa)}</strong>{describeAccount(person, slipTamil)}</p>
-        <dl>
-          <div><dt>{slip('Mobile number', 'கைபேசி எண்')}</dt><dd>+91 {formatPhone(person.phone)}</dd></div>
-          <div><dt>PIN</dt><dd className="sd-pin">{pin}</dd></div>
-          <div><dt>{slip('Sign in at', 'உள்நுழையும் முகவரி')}</dt><dd>{signInAddress(person)}</dd></div>
-        </dl>
-        <p className="sd-slip-foot">{slip('Keep this PIN private. If it is forgotten, ask the principal for a new one.', 'இந்த PIN-ஐ யாரிடமும் பகிர வேண்டாம். மறந்துவிட்டால், தலைமை ஆசிரியரிடம் புதிய PIN கேளுங்கள்.')}</p>
-      </section>
+      <SignInSlip person={person} pin={pin} />
       <p className="sd-form-note"><Info size={15} />
         {t(`This PIN is shown only now. Give it to ${person.name}${person.role === 'student' ? ' or a parent' : ''} on paper or in a message. If it is lost, select Reset PIN in their panel for a new one.`,
           `இந்த PIN இப்போது மட்டுமே காட்டப்படும். அதைத் தாளிலோ செய்தியிலோ ${person.role === 'student' ? 'மாணவரிடமோ பெற்றோரிடமோ' : 'அவரிடம்'} கொடுங்கள். தொலைந்தால், அவரது பகுதியில் ‘PIN-ஐ மாற்று’ என்பதைத் தேர்ந்தெடுத்துப் புதியதைப் பெறுங்கள்.`)}
@@ -420,6 +387,9 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
   const [editing, setEditing] = useState<Teacher | Student | null>(null)
   const [pinFor, setPinFor] = useState<Teacher | Student | null>(null)
   const [issued, setIssued] = useState<{ issued: IssuedPin; added: boolean } | null>(null)
+  const [importing, setImporting] = useState<'teacher' | 'student' | null>(null)
+  const [pinSheet, setPinSheet] = useState<{ title: string; subtitle: string; issued: IssuedPin[] } | null>(null)
+  const [classPins, setClassPins] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
 
   function load() {
@@ -738,7 +708,10 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
             <div className="sd-toolbar">
               <p>{t('Add a teacher, or select one to see their classes and lessons. Remove a teacher who has left the school.',
                 'ஆசிரியரைச் சேருங்கள், அல்லது ஒருவரைத் தேர்ந்தெடுத்து அவரது வகுப்புகளையும் பாடங்களையும் பாருங்கள். பள்ளியை விட்டுச் சென்ற ஆசிரியரை நீக்குங்கள்.')}</p>
-              <button type="button" className="sd-button sd-primary" onClick={() => setAdding('teacher')}><UserPlus size={15} />{t('Add teacher', 'ஆசிரியரைச் சேர்')}</button>
+              <span className="sd-filter-actions">
+                <button type="button" className="sd-button" onClick={() => setImporting('teacher')}><FileUp size={15} />{t('Add from a file', 'கோப்பிலிருந்து சேர்')}</button>
+                <button type="button" className="sd-button sd-primary" onClick={() => setAdding('teacher')}><UserPlus size={15} />{t('Add teacher', 'ஆசிரியரைச் சேர்')}</button>
+              </span>
             </div>
             <section className="sd-assign" aria-labelledby="sd-assign-title">
               <div className="sd-assign-head">
@@ -826,7 +799,14 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                 ))}
               </div>
               <label className="sd-search"><Search size={16} /><input type="search" value={search} placeholder={t('Search students', 'மாணவர்களைத் தேடுங்கள்')} aria-label={t('Search students', 'மாணவர்களைத் தேடுங்கள்')} onChange={(event) => setSearch(event.target.value)} /></label>
-              <button type="button" className="sd-button sd-primary" onClick={() => setAdding('student')}><UserPlus size={15} />{t('Add student', 'மாணவரைச் சேர்')}</button>
+              <span className="sd-filter-actions">
+                {shownClass !== 'all' && studentList.some((person) => person.classId === shownClass) && (
+                  <button type="button" className="sd-button" onClick={() => setClassPins(shownClass)}><KeyRound size={15} />
+                    {t(`New PINs for ${className(shownClass)}`, `${className(shownClass, true)}: புதிய PIN-கள்`)}</button>
+                )}
+                <button type="button" className="sd-button" onClick={() => setImporting('student')}><FileUp size={15} />{t('Add from a file', 'கோப்பிலிருந்து சேர்')}</button>
+                <button type="button" className="sd-button sd-primary" onClick={() => setAdding('student')}><UserPlus size={15} />{t('Add student', 'மாணவரைச் சேர்')}</button>
+              </span>
             </div>
             <div className="sd-table-wrap">
               <table className="sd-table sd-clickable sd-students">
@@ -919,7 +899,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
           .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
         return (
           <Sheet title={nameOf(openStudent)} close={() => setStudentOpen(null)}
-            subtitle={`${describeAccount(openStudent, tamil)} · +91 ${formatPhone(openStudent.phone)} · ${openStudent.language === 'ta' ? t('learns in Tamil', 'தமிழில் கற்கிறார்') : t('learns in English', 'ஆங்கிலத்தில் கற்கிறார்')}`}>
+            subtitle={`${describeAccount(openStudent, tamil)} · +91 ${formatPhone(openStudent.phone)}${openStudent.parentPhone ? ` · ${t('parent', 'பெற்றோர்')} +91 ${formatPhone(openStudent.parentPhone)}` : ''} · ${openStudent.language === 'ta' ? t('learns in Tamil', 'தமிழில் கற்கிறார்') : t('learns in English', 'ஆங்கிலத்தில் கற்கிறார்')}`}>
             <div className="sd-sheet-stats">
               <span><strong>{t(`${stats.opened} of ${stats.available.length}`, `${stats.available.length}-இல் ${stats.opened}`)}</strong>{t('lessons opened', 'திறந்த பாடங்கள்')}</span>
               <span><strong>{percent(stats.progress)}</strong>{t('average progress', 'சராசரி முன்னேற்றம்')}</span>
@@ -1092,6 +1072,36 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
       {removing && <ConfirmRemove person={removing} close={() => setRemoving(null)} onRemoved={removed} />}
       {pinFor && <ConfirmPin key={pinFor.id} person={pinFor} close={() => setPinFor(null)} onIssued={pinIssued} />}
       {issued && <PinSlip key={issued.issued.person.id + issued.issued.pin} issued={issued.issued} added={issued.added} close={() => setIssued(null)} />}
+      {importing && (
+        <ImportPeople role={importing} close={() => setImporting(null)} onAdded={(added, left) => {
+          const students = importing === 'student'
+          setImporting(null)
+          setSearch('')
+          if (students) setClassFilter('all')
+          setPinSheet({
+            title: students ? t(`${added.length} ${added.length === 1 ? 'student' : 'students'} added`, `${added.length} மாணவர்கள் சேர்க்கப்பட்டனர்`)
+              : t(`${added.length} ${added.length === 1 ? 'teacher' : 'teachers'} added`, `${added.length} ஆசிரியர்கள் சேர்க்கப்பட்டனர்`),
+            subtitle: left ? t(`${left} ${left === 1 ? 'row was' : 'rows were'} not added.`, `${left} வரிசைகள் சேர்க்கப்படவில்லை.`) : t('Everyone in the file was added.', 'கோப்பில் இருந்த அனைவரும் சேர்க்கப்பட்டனர்.'),
+            issued: added,
+          })
+          setNotice(students ? t(`Added ${added.length} ${added.length === 1 ? 'student' : 'students'} from the file.`, `கோப்பிலிருந்து ${added.length} மாணவர்கள் சேர்க்கப்பட்டனர்.`)
+            : t(`Added ${added.length} ${added.length === 1 ? 'teacher' : 'teachers'} from the file.`, `கோப்பிலிருந்து ${added.length} ஆசிரியர்கள் சேர்க்கப்பட்டனர்.`))
+          load()
+        }} />
+      )}
+      {classPins && (
+        <ConfirmClassPins classId={classPins} students={studentList.filter((person) => person.classId === classPins)} close={() => setClassPins(null)} onIssued={(next) => {
+          setPinSheet({
+            title: t(`New PINs for ${className(classPins)}`, `${className(classPins, true)}: புதிய PIN-கள்`),
+            subtitle: t('The old PINs no longer work.', 'பழைய PIN-கள் இனி வேலை செய்யாது.'),
+            issued: next,
+          })
+          setNotice(t(`Every student in ${className(classPins)} has a new PIN.`, `${className(classPins, true)} மாணவர்கள் அனைவருக்கும் புதிய PIN தரப்பட்டது.`))
+          setClassPins(null)
+          load()
+        }} />
+      )}
+      {pinSheet && <PinSheet title={pinSheet.title} subtitle={pinSheet.subtitle} issued={pinSheet.issued} close={() => setPinSheet(null)} />}
     </section>
   )
 }

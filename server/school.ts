@@ -1,11 +1,11 @@
 import express from 'express'
 import { z } from 'zod'
 import {
-  boardOutline, questionMap, reportedQuestions, sessionTime, timeSaved, videoOutline,
-  type LessonActivity, type LessonSummary, type PartOutline, type QuestionMap,
+  boardOutline, parentReport, questionMap, reportedQuestions, sessionTime, timeSaved, videoOutline,
+  type LessonActivity, type LessonSummary, type ParentReportSet, type PartOutline, type QuestionMap,
 } from '../src/core'
 import { canAnswer, canView, subjectOf } from '../src/auth/access'
-import { isStudent, type Account, type Student } from '../src/auth/accounts'
+import { classById, isStudent, isTeacher, studentGrade, type Account, type Student } from '../src/auth/accounts'
 import type { ActivityStore } from './activity'
 import type { DoubtStore } from './doubts'
 import type { PeopleStore } from './people'
@@ -54,12 +54,15 @@ export function schoolRoutes(stores: {
     return pinIssuedAt ? { ...person, pinIssuedAt } : person
   }
 
+  /** The parts of every board lesson and class video. */
+  const lessonOutlines = () => new Map<string, PartOutline[]>([
+    ...stores.lessons.list().map((lesson) => [lesson.id, boardOutline(lesson)] as const),
+    ...(stores.videos?.list() ?? []).map((video) => [video.id, videoOutline(video)] as const),
+  ])
+
   /** Where students asked the most in each lesson that has placed questions. */
   function questionMaps(lessons: LessonSummary[], activity: LessonActivity[]): QuestionMap[] {
-    const outlines = new Map<string, PartOutline[]>([
-      ...stores.lessons.list().map((lesson) => [lesson.id, boardOutline(lesson)] as const),
-      ...(stores.videos?.list() ?? []).map((video) => [video.id, videoOutline(video)] as const),
-    ])
+    const outlines = lessonOutlines()
     const byLesson = new Map<string, LessonActivity[]>()
     for (const record of activity) {
       const list = byLesson.get(record.lessonId)
@@ -109,7 +112,66 @@ export function schoolRoutes(stores: {
     const classes = new Set(account.classIds)
     response.json(stores.people.list()
       .filter((person) => person.role === 'teacher' || (person.role === 'student' && classes.has(person.classId)))
-      .map((person) => ({ ...person, phone: '' })))
+      .map((person) => {
+        const { parentPhone: _parent, ...rest } = person as Student
+        return { ...rest, phone: '' }
+      }))
+  })
+
+  // The principal adds the teachers or students in a file. With `check`, the rows are only checked. Each person added
+  // comes with their PIN, which the principal sees only in this response.
+  const importSchema = z.object({ people: z.array(z.unknown()).min(1, 'The file has no rows to add.'), check: z.boolean().optional() }).strict()
+  router.post('/school/people/import', express.json({ limit: '512kb' }), async (request, response) => {
+    signedInAs(response, 'admin')
+    const body = importSchema.safeParse(request.body)
+    if (!body.success) throw new RequestError(400, body.error.issues[0].message)
+    const { added, problems } = await stores.people.addMany(body.data.people, body.data.check)
+    response.status(added.length ? 201 : 200).json({ added: added.map(({ person, pin }) => ({ person: listed(person), pin })), problems })
+  })
+
+  // New PINs for every student in a class, when the slips are lost. They are signed out everywhere.
+  router.post('/school/classes/:classId/pins', async (request, response) => {
+    signedInAs(response, 'admin')
+    const issued = await stores.people.newClassPins(request.params.classId)
+    for (const { person } of issued) stores.limits.clear(person.phone)
+    response.json({ issued: issued.map(({ person, pin }) => ({ person: listed(person), pin })) })
+  })
+
+  // The weekly report for each family in a class, for its class teacher or the principal. It includes the number
+  // each report goes to: a parent's, or the student's own.
+  router.get('/school/parent-reports', (request, response) => {
+    const account = signedIn(response)
+    const classId = typeof request.query.classId === 'string' ? request.query.classId : ''
+    const item = classById(classId)
+    if (account.role === 'student' || (account.role === 'teacher' && account.classTeacherOf !== classId))
+      throw new RequestError(403, 'Parent reports are for the class teacher and the principal.')
+    if (!item) throw new RequestError(404, 'This class is not in the school.')
+    const people = stores.people.list()
+    const students = people.filter(isStudent).filter((student) => student.classId === classId)
+      .sort((a, b) => a.name.localeCompare(b.name))
+    // The lessons students of this class can open.
+    const lessons = summaries().filter((lesson) => lesson.published && lesson.subjectId && lesson.grade === item.grade
+      && (lesson.kind === 'board' || lesson.status === 'ready'))
+    const outlines = lessonOutlines()
+    const activity = stores.activity.list()
+    const doubts = stores.doubts.list()
+    const teacherNames = (id: string | undefined) => {
+      const teacher = id ? stores.people.find(id) : undefined
+      return teacher ? { name: teacher.name, nameTa: teacher.nameTa } : { name: 'Former teacher', nameTa: 'முன்னாள் ஆசிரியர்' }
+    }
+    const classTeacher = people.filter(isTeacher).find((teacher) => teacher.classTeacherOf === classId)
+    const now = new Date()
+    const set: ParentReportSet = {
+      generatedAt: now.toISOString(), since: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(), classId,
+      ...(classTeacher ? { classTeacher: { name: classTeacher.name, nameTa: classTeacher.nameTa } } : {}),
+      lessons,
+      reports: students.filter((student) => studentGrade(student) === item.grade).map((student) => parentReport({
+        student, lessons, outlines, teacherNames, now,
+        records: activity.filter((record) => record.studentId === student.id),
+        doubts: doubts.filter((doubt) => doubt.studentId === student.id),
+      })),
+    }
+    response.json(set)
   })
 
   // A new teacher or student comes with their sign-in PIN, which the principal sees only in this response.

@@ -1,20 +1,12 @@
 import { useState, type CSSProperties } from 'react'
 import { Hourglass, Lightbulb, SkipForward } from 'lucide-react'
 import { clock, minutesPerQuestion, textLanguage, type LessonSummary, type QuestionMap, type QuestionPart, type TimeSaved } from '../core'
-import { boardStepLabel, useWords } from '../i18n'
-import { tamilBoards } from '../student/tamilDemo'
+import { useWords } from '../i18n'
+import { partName } from '../student/tamilDemo'
 import './insights.css'
 
-/** A part's name in the workspace language. Teacher Studio saves board steps in English; the demonstration boards have Tamil names. */
-export function partName(part: QuestionPart, index: number, lesson: Pick<LessonSummary, 'kind' | 'isDemo'>, tamil: boolean): string {
-  if (lesson.kind === 'board') {
-    if (!tamil) return part.label || `Step ${index + 1}`
-    const demo = lesson.isDemo && part.boardId ? tamilBoards[part.boardId]?.title : undefined
-    return demo ?? (part.label ? boardStepLabel(part.label, true) : `படி ${index + 1}`)
-  }
-  if (part.label) return tamil && part.labelTa ? part.labelTa : part.label
-  return `${clock(part.start)}–${clock(part.end)}`
-}
+export { partName }
+
 
 const questionCount = (count: number, tamil: boolean) =>
   tamil ? (count === 1 ? '1 கேள்வி' : `${count} கேள்விகள்`) : `${count} ${count === 1 ? 'question' : 'questions'}`

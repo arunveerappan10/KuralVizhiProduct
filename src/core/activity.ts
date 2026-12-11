@@ -16,6 +16,8 @@ export interface LessonActivity {
   questions: number
   /** The latest questions, newest first. */
   recent: AskedQuestion[]
+  /** Study time on each day, by date in India such as "2026-12-11", for the weekly report. The last fourteen days are kept. */
+  daily?: Record<string, number>
   /** Generated history for the demonstration school, replaced by the student's real use. */
   sample?: boolean
 }
@@ -41,6 +43,19 @@ export const maximumReportMs = 60_000
 export const keptQuestions = 50
 /** The questions of each record that a class report carries. The rest stay on the server. */
 export const reportedQuestions = 5
+const day = 24 * 60 * 60 * 1000
+/** India Standard Time, five and a half hours ahead of UTC, all year. */
+const indiaOffsetMs = 5.5 * 60 * 60 * 1000
+const keptDays = 14
+
+/** The date in India, such as "2026-12-11", that study at this moment counts towards. */
+export const studyDay = (at: Date | number) => new Date((typeof at === 'number' ? at : at.getTime()) + indiaOffsetMs).toISOString().slice(0, 10)
+
+/** Study time in the seven days in India up to and including today. */
+export function weekTime(record: Pick<LessonActivity, 'daily'>, now = new Date()): number {
+  const first = studyDay(now.getTime() - 6 * day)
+  return Object.entries(record.daily ?? {}).reduce((total, [date, ms]) => total + (date >= first && Number.isFinite(ms) ? ms : 0), 0)
+}
 
 /** One board lesson or class video in a school report. */
 export interface LessonSummary {
@@ -79,7 +94,14 @@ export function applyActivity(record: LessonActivity | undefined, studentId: str
   next.lastAt = at
   if (event.kind === 'open') next.opens += 1
   if (event.kind === 'progress') {
-    next.timeMs += Math.min(Math.max(0, event.timeMs), maximumReportMs)
+    const added = Math.min(Math.max(0, event.timeMs), maximumReportMs)
+    next.timeMs += added
+    if (added > 0) {
+      const today = studyDay(now)
+      const oldest = studyDay(now.getTime() - (keptDays - 1) * day)
+      const kept = Object.entries(next.daily ?? {}).filter(([date]) => date >= oldest && date !== today)
+      next.daily = Object.fromEntries([...kept, [today, (next.daily?.[today] ?? 0) + added]])
+    }
     const position = Math.max(0, event.positionMs)
     next.furthestMs = Math.max(next.furthestMs, durationMs > 0 ? Math.min(position, durationMs) : position)
   }

@@ -1,0 +1,29 @@
+/* Weekly reports for parents: one card for each family, and one printed page for each report. */
+.pr-page { max-width: 1160px; }
+.pr-page h1 { margin: .3rem 0 .35rem; font-size: clamp(1.9rem, 3.4vw, 2.6rem); line-height: 1.1; letter-spacing: -.05em; font-weight: 680; }
+.pr-toolbar { margin-top: 1rem; }
+.pr-class { font-size: 1rem; }
+.pr-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 14px; margin-top: .4rem; }
+.pr-card { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 16px; border: 1px solid var(--sd-line); border-radius: 14px; background: var(--sd-paper); }
+.pr-card > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.pr-card h2 { margin: 0; font-size: 1.12rem; letter-spacing: -.02em; }
+.pr-card > header p { margin: 2px 0 0; color: var(--sd-muted); font-size: .82rem; }
+.pr-language { display: inline-flex; flex-shrink: 0; border: 1px solid var(--sd-line); border-radius: 999px; overflow: hidden; }
+.pr-language button { border: 0; padding: 5px 11px; background: var(--sd-paper); color: var(--sd-ink); font-size: .8rem; font-weight: 650; }
+.pr-language button[aria-pressed="true"] { background: var(--sd-teal); color: #fff; }
+.pr-language button:focus-visible { outline: 3px solid #af6814; outline-offset: -3px; }
+.pr-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pr-facts li { padding: 4px 9px; border-radius: 999px; background: color-mix(in srgb, var(--sd-line) 35%, var(--sd-paper)); color: var(--sd-muted); font-size: .78rem; font-weight: 650; }
+.pr-facts li.pr-hard { background: #fbf1e4; color: #6d3b08; }
+.pr-text { margin: 0; padding: 12px 14px; border-left: 3px solid var(--sd-teal); border-radius: 0 10px 10px 0; background: color-mix(in srgb, var(--sd-teal) 5%, var(--sd-paper)); color: var(--sd-ink); font: inherit; font-size: .86rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-actions a { text-decoration: none; }
+.pr-page .sd-error { display: flex; gap: 8px; align-items: flex-start; }
+@media print {
+  .pr-print { margin: 0; padding: 10mm; border: 1px solid #000; border-radius: 6px; font: 12pt/1.7 'DM Sans Variable', 'Segoe UI', Arial, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; break-after: page; }
+  .pr-print:last-child { break-after: auto; }
+}
+@media (max-width: 640px) {
+  .pr-actions .sd-button { flex: 1 1 auto; justify-content: center; }
+}
+html[data-contrast="high"] .pr-page { --sd-muted: #2d3a35; --sd-line: #6f7d76; }

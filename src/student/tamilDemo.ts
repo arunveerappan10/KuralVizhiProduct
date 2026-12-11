@@ -1,4 +1,4 @@
-import type { BoardSnapshot, Lesson } from '../core'
+import { clock, type BoardSnapshot, type Lesson, type LessonSummary, type QuestionPart } from '../core'
 import { boardStepLabel } from '../i18n'
 
 // The demonstration lessons were recorded in English, and the teacher's words were translated into Tamil. These are
@@ -70,4 +70,15 @@ export function boardIn(lesson: Lesson, snapshot: BoardSnapshot, tamil: boolean)
 export function boardName(lesson: Lesson, snapshot: BoardSnapshot, tamil: boolean): string {
   if (!tamil) return snapshot.label
   return (lesson.isDemo ? tamilBoards[snapshot.id]?.title : undefined) ?? boardStepLabel(snapshot.label, true)
+}
+
+/** A part of a lesson's question map in the workspace language. Teacher Studio saves board steps in English. */
+export function partName(part: QuestionPart, index: number, lesson: Pick<LessonSummary, 'kind' | 'isDemo'>, tamil: boolean): string {
+  if (lesson.kind === 'board') {
+    if (!tamil) return part.label || `Step ${index + 1}`
+    const demo = lesson.isDemo && part.boardId ? tamilBoards[part.boardId]?.title : undefined
+    return demo ?? (part.label ? boardStepLabel(part.label, true) : `படி ${index + 1}`)
+  }
+  if (part.label) return tamil && part.labelTa ? part.labelTa : part.label
+  return `${clock(part.start)}–${clock(part.end)}`
 }

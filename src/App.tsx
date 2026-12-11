@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
+  FileText,
   House,
   Languages,
   LoaderCircle,
@@ -26,6 +27,7 @@ import StudentWorkspace from './student/StudentWorkspace'
 import VideoUpload from './teacher/VideoUpload'
 import QuestionQueue from './teacher/QuestionQueue'
 import ClassInsights from './teacher/ClassInsights'
+import ParentReports from './school/ParentReports'
 import SchoolDashboard from './school/SchoolDashboard'
 import { demoSchool, describeAccount, homeRoute, initials, roleName, type Account, type Role } from './auth/accounts'
 import LoginPage from './auth/LoginPage'
@@ -150,17 +152,20 @@ export default function App() {
   const isStudio = area === 'teacher'
   const isQuestions = area === 'questions'
   const isInsights = area === 'insights'
+  const isReports = area === 'reports'
   const isSchool = area === 'school'
-  const isHome = !isLogin && !isReader && !isUpload && !isStudio && !isQuestions && !isInsights && !isSchool
+  const isHome = !isLogin && !isReader && !isUpload && !isStudio && !isQuestions && !isInsights && !isReports && !isSchool
   const session = useSession()
   const account = session.account
   const doubtCount = useDoubtCount(account, route)
   // Teaching tools need a teacher and the school dashboard needs the principal. Lessons need any account.
   const requiredRole: Role | null = isUpload || isStudio || isQuestions || isInsights ? 'teacher' : isSchool ? 'admin' : null
-  const needsAccount = isReader || requiredRole !== null
+  // Parent reports are for class teachers and the principal.
+  const needsAccount = isReader || isReports || requiredRole !== null
   const checking = needsAccount && !account && !session.ready
   const showLogin = isLogin || (needsAccount && !account && session.ready)
-  const forbidden = account && requiredRole && account.role !== requiredRole ? requiredRole : null
+  const forbidden = account && requiredRole && account.role !== requiredRole ? requiredRole
+    : account && isReports && account.role === 'student' ? 'teacher' : null
   const title = isHome
     ? t('Voice-first learning', 'குரல்வழிக் கற்றல்')
     : showLogin
@@ -173,6 +178,8 @@ export default function App() {
             ? t('Student questions', 'மாணவர் கேள்விகள்')
           : isInsights
             ? t('Class insights', 'வகுப்பு நுண்ணறிவு')
+          : isReports
+            ? t('Parent reports', 'பெற்றோர் அறிக்கைகள்')
           : isSchool
             ? t('School dashboard', 'பள்ளிப் பார்வைப் பலகை')
             : lessonId
@@ -247,11 +254,13 @@ export default function App() {
         <div className="nav-block">
           <p className="nav-label">{t('WORKSPACE', 'பணியிடம்')}</p>
           {account?.role === 'admin' && navLink('school', t('School dashboard', 'பள்ளிப் பார்வைப் பலகை'), <BarChart3 />, isSchool)}
+          {account?.role === 'admin' && navLink('reports', t('Parent reports', 'பெற்றோர் அறிக்கைகள்'), <FileText />, isReports)}
           {account?.role === 'teacher' && navLink('upload', t('Class videos', 'வகுப்பு வீடியோக்கள்'), <UploadCloud />, isUpload)}
           {account?.role === 'teacher' && navLink('teacher', t('Teacher Studio', 'ஆசிரியர் அரங்கு'), <Presentation />, isStudio)}
           {account?.role === 'teacher' && navLink('questions', t('Student questions', 'மாணவர் கேள்விகள்'), <MessageCircleQuestion />, isQuestions,
             { count: doubtCount, label: t(`${doubtCount} waiting`, `${doubtCount} காத்திருக்கின்றன`) })}
           {account?.role === 'teacher' && navLink('insights', t('Class insights', 'வகுப்பு நுண்ணறிவு'), <ChartColumn />, isInsights)}
+          {account?.role === 'teacher' && account.classTeacherOf && navLink('reports', t('Parent reports', 'பெற்றோர் அறிக்கைகள்'), <FileText />, isReports)}
           {navLink('library', libraryLabel, <BookOpen />, isReader, account?.role === 'student'
             ? { count: doubtCount, label: t(`${doubtCount} new ${doubtCount === 1 ? 'answer' : 'answers'} from your teachers`, `ஆசிரியர்களிடமிருந்து ${doubtCount} புதிய பதில்கள்`) } : undefined)}
         </div>
@@ -398,6 +407,8 @@ export default function App() {
             <VideoUpload account={account} onOpenStudent={(id) => navigate('student/' + id)} onOpenQuestions={() => navigate('questions')} />
           ) : isQuestions && account?.role === 'teacher' ? (
             <QuestionQueue account={account} onOpenLesson={(id) => navigate('student/' + id)} />
+          ) : isReports && account && account.role !== 'student' ? (
+            <ParentReports account={account} />
           ) : isInsights && account?.role === 'teacher' ? (
             <ClassInsights account={account} onOpenLesson={(id) => navigate('student/' + id)} onOpenQuestions={() => navigate('questions')} />
           ) : isStudio && account?.role === 'teacher' ? (
@@ -565,8 +576,16 @@ export default function App() {
               <BarChart3 />
               <span>
                 <strong>{t('See who is learning', 'யார் கற்கிறார்கள் என்று பாருங்கள்')}</strong>
-                <small>{t('The principal sees every class, teacher and student, who has watched each lesson and what students asked, and adds or removes people.',
-                  'தலைமை ஆசிரியர் எல்லா வகுப்புகளையும் ஆசிரியர்களையும் மாணவர்களையும், ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள், மாணவர்கள் என்ன கேட்டார்கள் என்பதையும் பார்க்கிறார்; ஆசிரியர்களையும் மாணவர்களையும் சேர்க்கவும் நீக்கவும் முடியும்.')}</small>
+                <small>{t('The principal sees every class, teacher and student, who has watched each lesson and what students asked, and adds people one at a time or a whole class from a file, with a printed sheet of PINs.',
+                  'தலைமை ஆசிரியர் எல்லா வகுப்புகளையும் ஆசிரியர்களையும் மாணவர்களையும், ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள், மாணவர்கள் என்ன கேட்டார்கள் என்பதையும் பார்க்கிறார்; ஒருவர் ஒருவராகவோ, கோப்பிலிருந்து முழு வகுப்பாகவோ ஆட்களைச் சேர்த்து, PIN-களைத் தாளில் அச்சிடலாம்.')}</small>
+              </span>
+            </div>
+            <div>
+              <FileText />
+              <span>
+                <strong>{t('Weekly reports for parents', 'பெற்றோருக்கான வார அறிக்கைகள்')}</strong>
+                <small>{t('Each week the class teacher sends every family a short report in their language, on WhatsApp or on paper, and can play it aloud.',
+                  'ஒவ்வொரு வாரமும் வகுப்பாசிரியர் ஒவ்வொரு குடும்பத்துக்கும் அதன் மொழியில் ஒரு சிறிய அறிக்கையை WhatsApp-இலோ தாளிலோ அனுப்புகிறார்; அதைக் குரலிலும் கேட்கலாம்.')}</small>
               </span>
             </div>
             <button className="dialog-primary" onClick={() => navigate(homeRoute(account))}>

@@ -37,6 +37,8 @@ export interface Student extends Person {
   role: 'student'
   /** A student sees the published lessons for this class. */
   classId: string
+  /** A parent's mobile number for the weekly report, when the student's own number is not a parent's phone. */
+  parentPhone?: string
 }
 
 export type Account = Principal | Teacher | Student
@@ -153,7 +155,7 @@ export function classesIn(people: Account[]): SchoolClass[] {
 /** A teacher or student the principal adds. The server gives them an id and a colour. */
 export type NewPerson =
   | { role: 'teacher'; name: string; nameTa?: string; phone: string; language: Language; subjects: SubjectId[]; classIds: string[]; classTeacherOf?: string }
-  | { role: 'student'; name: string; nameTa?: string; phone: string; language: Language; classId: string }
+  | { role: 'student'; name: string; nameTa?: string; phone: string; language: Language; classId: string; parentPhone?: string }
 
 export const studentGrade = (student: Student) => classById(student.classId)?.grade
 

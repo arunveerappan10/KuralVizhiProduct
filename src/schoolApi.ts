@@ -1,4 +1,4 @@
-import type { ActivityEvent, DoubtView, NewDoubt, SchoolReport } from './core'
+import type { ActivityEvent, DoubtView, NewDoubt, ParentReportSet, SchoolReport } from './core'
 import type { Account, NewPerson } from './auth/accounts'
 import { sessionExpired } from './auth/session'
 import { jsonBody, request } from './api'
@@ -32,6 +32,17 @@ export const addPerson = (person: NewPerson) => request<IssuedPin>('/api/school/
 export const resetPin = (id: string) => request<IssuedPin>('/api/school/people/' + encodeURIComponent(id) + '/pin', { method: 'POST' })
 export const updatePerson = (id: string, person: NewPerson) => request<Account>('/api/school/people/' + encodeURIComponent(id), jsonBody('PUT', person))
 export const removePerson = (id: string) => request<void>('/api/school/people/' + encodeURIComponent(id), { method: 'DELETE' })
+
+/** The people a file added, with their PINs, and the rows that were not added, by their place in the list sent. */
+export interface ImportResult { added: IssuedPin[]; problems: { row: number; message: string }[] }
+/** Adds teachers or students from the principal's file. With `check`, the server only checks the rows. */
+export const importPeople = (people: NewPerson[], check = false) =>
+  request<ImportResult>('/api/school/people/import', jsonBody('POST', check ? { people, check } : { people }))
+/** New PINs for every student in a class. Their old PINs stop working, and they are signed out everywhere. */
+export const newClassPins = (classId: string) =>
+  request<{ issued: IssuedPin[] }>('/api/school/classes/' + encodeURIComponent(classId) + '/pins', { method: 'POST' })
+/** This week's report for each family in a class, for its class teacher or the principal. */
+export const parentReports = (classId: string) => request<ParentReportSet>('/api/school/parent-reports?classId=' + encodeURIComponent(classId))
 
 const doubtsEvent = 'kuralvizhi:doubts-changed'
 
