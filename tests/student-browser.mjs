@@ -57,7 +57,7 @@ async function checkMobileHome(page) {
 async function checkLibraryAndAlgebra(page) {
   await page.getByRole('link', { name: 'My lessons', exact: true }).click()
   await page.getByRole('heading', { name: 'My lessons', exact: true }).waitFor()
-  await page.getByText('Hello, Karthik · Class 9 A').waitFor()
+  await page.getByText('Hello, Karthik · Class 9').waitFor()
   assert.equal(await page.locator('.sw-lesson-card').count(), 2, 'A Class 9 student sees the two Class 9 lessons')
   await page.getByRole('searchbox', { name: 'Search lessons' }).fill('Triangles')
   await demoCard(page, 'Right-Angled Triangles').waitFor()

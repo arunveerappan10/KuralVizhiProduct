@@ -226,7 +226,7 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
               <p className="qq-who">
                 <Users size={14} />
                 {group.doubts.length > 1 ? `${group.doubts.length} students asked: ` : 'Asked by '}{askedBy(group.doubts)}
-                {' · '}{first.classId.replace('-', ' ')} · {ago(group.latestAt)}
+                {' · '}{ago(group.latestAt)}
                 {first.reason === 'unanswered' && <span className="qq-tag">The lesson had no answer</span>}
                 {first.reason === 'student' && <span className="qq-tag">Sent by the student</span>}
                 {first.aiAnswer && <span className="qq-tag qq-tag-ai">KuralVizhi explained it</span>}

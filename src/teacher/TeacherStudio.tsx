@@ -8,7 +8,7 @@ import Board from "../components/Board";
 import { addSegment, addWrittenSegment, appendSnapshot, confirmBinding, createLesson, formatTime, gradeName, newId, placeWriting, readBoardSpeech,
   subjectName, type BoardObject, type Language, type Lesson, type SubjectId } from "../core";
 import { subjectOf } from "../auth/access";
-import { teacherGrades, teacherSections, type Teacher } from "../auth/accounts";
+import { teacherGrades, teacherClassList, type Teacher } from "../auth/accounts";
 import BindingReview from "./BindingReview";
 import ClassroomCapture from "./ClassroomCapture";
 import { maxFrames } from "./classroomMedia";
@@ -50,7 +50,7 @@ function LessonDetails({ teacher, initial, isNew, close, submit }: {
       <label>Class<select required value={grade} aria-describedby={classHint} onChange={e => setGrade(Number(e.target.value))}>
         <option value="" disabled>Choose a class</option>
         {teacherGrades(teacher).map(value => <option key={value} value={value}>{gradeName(value)}</option>)}</select></label>
-      <p className="ts-hint ts-field-hint" id={classHint}>Only the classes you teach are listed: {teacherSections(teacher)}.</p>
+      <p className="ts-hint ts-field-hint" id={classHint}>Only the classes you teach are listed: {teacherClassList(teacher)}.</p>
       <label>Subject<select required value={subjectId} onChange={e => setSubjectId(e.target.value as SubjectId)}>
         <option value="" disabled>Choose a subject</option>
         {teacher.subjects.map(id => <option key={id} value={id}>{subjectName(id)}</option>)}</select></label>

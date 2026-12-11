@@ -61,7 +61,7 @@ try {
   assert.equal(await page.locator('.ts-clock').count(), 0, 'No clock runs until a recording starts')
   assert.ok(await button('Start capture').isEnabled(), 'Start capture works without ticking a box first')
   await button('New lesson').click()
-  await dialog.getByText('Only the classes you teach are listed: 5 A, 9 A and 10 B.').waitFor()
+  await dialog.getByText('Only the classes you teach are listed: 5, 9 and 10.').waitFor()
   await dialog.getByLabel('Lesson title').fill(title)
   await dialog.getByLabel('Class').selectOption('5')
   await dialog.getByRole('button', { name: 'Create lesson', exact: true }).click()

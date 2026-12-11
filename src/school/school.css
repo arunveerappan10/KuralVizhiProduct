@@ -119,6 +119,8 @@
 .sd-grid td .sd-link { display: block; }
 .sd-teachers .sd-person :is(strong, small) { white-space: nowrap; }
 .sd-teachers td, .sd-students td { white-space: nowrap; }
+.sd-teachers :is(th, td) { padding-inline: 10px; }
+.sd-teachers td.sd-wrap { white-space: normal; min-width: 6.5rem; }
 .sd-form-grid label { align-content: start; }
 .sd-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .sd-tag { display: inline-flex; align-items: center; padding: 2px 9px; border: 1px solid var(--sd-line); border-radius: 999px; font-size: .78rem; font-weight: 650; white-space: nowrap; }
@@ -133,7 +135,9 @@
 .sd-button.sd-danger { background: #a33c36; border-color: #a33c36; color: #fff; }
 .sd-button.sd-danger-quiet { color: #a33c36; }
 .sd-button.sd-danger-quiet:hover { border-color: #a33c36; }
-.sd-icon.sd-remove { width: 34px; height: 34px; }
+.sd-row-actions { display: inline-flex; gap: 2px; }
+.sd-row-actions .sd-icon { width: 34px; height: 34px; }
+.sd-row-actions .sd-icon:not(.sd-remove):hover { color: var(--sd-teal); }
 .sd-icon.sd-remove:hover { color: #a33c36; background: #fbeceb; }
 .sd-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
 .sd-toolbar p { margin: 0; color: var(--sd-muted); font-size: .88rem; line-height: 1.5; max-width: 62ch; }
@@ -143,7 +147,7 @@
 .sd-notice > svg { flex-shrink: 0; }
 .sd-notice .sd-icon { width: 30px; height: 30px; color: inherit; }
 .sd-waiting-count { display: block; color: var(--sd-warn); font-size: .74rem; font-weight: 700; }
-.sd-sheet-foot { display: flex; justify-content: flex-end; padding-top: 4px; border-top: 1px solid var(--sd-line); }
+.sd-sheet-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; border-top: 1px solid var(--sd-line); }
 .sd-sheet.sd-sheet-form { width: min(640px, calc(100vw - 24px)); }
 .sd-form { display: grid; gap: 14px; }
 .sd-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
@@ -160,9 +164,6 @@
 .sd-check { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--sd-line); border-radius: 999px; font-size: .86rem; font-weight: 600; cursor: pointer; }
 .sd-check:has(input:checked) { border-color: var(--sd-teal); background: color-mix(in srgb, var(--sd-teal) 9%, var(--sd-paper)); color: var(--sd-teal); }
 .sd-check input { width: 16px; height: 16px; accent-color: var(--sd-teal); }
-.sd-add-class { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; margin-top: 4px; padding-top: 10px; border-top: 1px dashed var(--sd-line); }
-.sd-form .sd-add-class label { flex: 1 1 8.5rem; max-width: 12rem; }
-.sd-add-class .sd-button:disabled { cursor: not-allowed; }
 .sd-form .sd-lead { max-width: 280px; }
 .sd-form-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; color: var(--sd-muted); font-size: .84rem; line-height: 1.5; }
 .sd-form-note svg { flex-shrink: 0; margin-top: 2px; color: var(--sd-teal); }

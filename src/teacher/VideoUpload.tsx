@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'rea
 import { AlertTriangle, CheckCircle2, Circle, Eye, LoaderCircle, MessageCircleQuestion, Pencil, RotateCcw, Sparkles, Trash2, UploadCloud, Users, Video } from 'lucide-react'
 import { clock, gradeName, subjectName, type Language, type LessonActivity, type SubjectId, type VideoLesson, type VideoStage } from '../core'
 import { subjectOf } from '../auth/access'
-import { isStudent, studentGrade, teacherGrades, teacherSections, type Account, type Teacher } from '../auth/accounts'
+import { isStudent, studentGrade, teacherGrades, teacherClassList, type Account, type Teacher } from '../auth/accounts'
 import { listDoubts, listPeople, schoolReport } from '../schoolApi'
 import { deleteVideo, frameUrl, listVideos, retryVideo, tutorStatus, updateVideo, uploadVideo, type TutorStatus } from '../videoApi'
 import '../student/video.css'
@@ -205,7 +205,7 @@ export default function VideoUpload({ account, onOpenStudent, onOpenQuestions }:
           </label>
           <label>Language you teach in<select value={language} onChange={(event) => setLanguage(event.target.value as Language)}><option value="en">English</option><option value="ta">தமிழ் · Tamil</option></select></label>
         </div>
-        <p className="vu-hint" id="vu-class-hint">Only the classes you teach are listed: {teacherSections(account)}. Students of the class you choose see the video after you publish it.</p>
+        <p className="vu-hint" id="vu-class-hint">Only the classes you teach are listed: {teacherClassList(account)}. Students of the class you choose see the video after you publish it.</p>
         {ai !== null && (
           <p className={'vu-ai' + (ai ? ' vu-ai-on' : '')}>
             {ai ? <Sparkles size={16} /> : <AlertTriangle size={16} />}

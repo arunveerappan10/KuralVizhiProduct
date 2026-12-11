@@ -9,7 +9,7 @@ import type { SubjectId } from './school.ts'
 export interface Doubt {
   id: string
   studentId: string
-  /** The student's class, such as 9-A. */
+  /** The student's class, such as "9" for Class 9. */
   classId: string
   lessonId: string
   lessonKind: 'board' | 'video'

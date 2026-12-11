@@ -25,6 +25,7 @@ export function reportActivity(event: ActivityEvent, leavingPage = false) {
 /** The principal gets everyone. A teacher gets the teachers and the students in their own classes. */
 export const listPeople = () => request<Account[]>('/api/school/people')
 export const addPerson = (person: NewPerson) => request<Account>('/api/school/people', jsonBody('POST', person))
+export const updatePerson = (id: string, person: NewPerson) => request<Account>('/api/school/people/' + encodeURIComponent(id), jsonBody('PUT', person))
 export const removePerson = (id: string) => request<void>('/api/school/people/' + encodeURIComponent(id), { method: 'DELETE' })
 
 const doubtsEvent = 'kuralvizhi:doubts-changed'

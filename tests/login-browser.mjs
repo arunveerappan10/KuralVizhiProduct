@@ -58,7 +58,7 @@ try {
   await page.getByLabel('One-time code').fill('123456')
   await button('Verify and sign in').click()
   await page.getByRole('heading', { name: 'My lessons', exact: true }).waitFor()
-  await page.getByText('Hello, Karthik · Class 9 A').waitFor()
+  await page.getByText('Hello, Karthik · Class 9').waitFor()
   console.log('PASS · a student signs in with a mobile number and a code the server checks, and stays on the requested page')
 
   assert.equal(await page.getByRole('link', { name: 'Class videos' }).count(), 0, 'Students do not see teaching tools')
@@ -77,14 +77,14 @@ try {
   console.log('PASS · students are kept out of teaching tools, teachers out of the principal’s dashboard, and a teacher lands on class videos')
 
   await page.getByRole('button', { name: /^Your account, Kavitha Raman/ }).click()
-  await page.getByRole('dialog').getByText('Mathematics · Classes 5 A, 9 A and 10 B').waitFor()
+  await page.getByRole('dialog').getByText('Mathematics · Classes 5, 9 and 10').waitFor()
   await page.getByRole('dialog').getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('heading', { name: /Hear the Knowledge/ }).waitFor()
   assert.equal((await context.request.get(new URL('/api/lessons', base).href)).status(), 401, 'The server forgets the session')
   await page.locator('.home-signin').click()
   await button('Continue as Priya S').click()
   await page.getByRole('heading', { name: 'என் பாடங்கள்', exact: true }).waitFor()
-  await page.getByText('வணக்கம், பிரியா · 5 A வகுப்பு').waitFor()
+  await page.getByText('வணக்கம், பிரியா · 5ஆம் வகுப்பு').waitFor()
   console.log('PASS · signing out ends the session on the server, and a Tamil-speaking Class 5 student gets the Tamil interface')
 
   await page.getByRole('button', { name: /^உங்கள் கணக்கு, Priya S/ }).click()

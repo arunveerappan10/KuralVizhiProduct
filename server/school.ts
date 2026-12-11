@@ -76,6 +76,12 @@ export function schoolRoutes(stores: {
     response.status(201).json(await stores.people.add(request.body))
   })
 
+  // The principal changes a teacher's or student's details, subjects or classes.
+  router.put('/school/people/:id', express.json({ limit: '8kb' }), async (request, response) => {
+    signedInAs(response, 'admin')
+    response.json(await stores.people.update(request.params.id, request.body))
+  })
+
   // A removed student's study history and questions are deleted. A removed teacher's lessons stay with the school.
   router.delete('/school/people/:id', async (request, response) => {
     signedInAs(response, 'admin')

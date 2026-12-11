@@ -5,7 +5,7 @@ import express from 'express'
 import { z } from 'zod'
 import { doubtGroupKey, type Doubt, type DoubtView, type LessonSummary } from '../src/core'
 import { canAnswer, canView } from '../src/auth/access'
-import { isTeacher, type Account } from '../src/auth/accounts'
+import { currentClassId, isTeacher, type Account } from '../src/auth/accounts'
 import type { PeopleStore } from './people'
 import { identifier } from './schema'
 import { signedIn, signedInAs } from './session'
@@ -44,7 +44,8 @@ export class DoubtStore {
     try {
       const saved: unknown = JSON.parse(await readFile(file, 'utf8'))
       if (!Array.isArray(saved)) throw new Error('The file does not hold a list.')
-      return new DoubtStore(directory, saved.filter(looksValid))
+      // Questions saved when classes had sections, such as 9-A, belong to the standard's class.
+      return new DoubtStore(directory, saved.filter(looksValid).map((doubt) => ({ ...doubt, classId: currentClassId(doubt.classId) })))
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         // Keep a damaged file for inspection rather than overwriting it.
