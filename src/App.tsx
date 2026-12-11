@@ -3,6 +3,7 @@ import {
   Accessibility,
   BarChart3,
   BookOpen,
+  ChartColumn,
   Check,
   ChevronDown,
   ChevronRight,
@@ -24,6 +25,7 @@ import TeacherStudio from './teacher/TeacherStudio'
 import StudentWorkspace from './student/StudentWorkspace'
 import VideoUpload from './teacher/VideoUpload'
 import QuestionQueue from './teacher/QuestionQueue'
+import ClassInsights from './teacher/ClassInsights'
 import SchoolDashboard from './school/SchoolDashboard'
 import { demoSchool, describeAccount, homeRoute, initials, roleName, type Account, type Role } from './auth/accounts'
 import LoginPage from './auth/LoginPage'
@@ -147,13 +149,14 @@ export default function App() {
   const isUpload = area === 'upload'
   const isStudio = area === 'teacher'
   const isQuestions = area === 'questions'
+  const isInsights = area === 'insights'
   const isSchool = area === 'school'
-  const isHome = !isLogin && !isReader && !isUpload && !isStudio && !isQuestions && !isSchool
+  const isHome = !isLogin && !isReader && !isUpload && !isStudio && !isQuestions && !isInsights && !isSchool
   const session = useSession()
   const account = session.account
   const doubtCount = useDoubtCount(account, route)
   // Teaching tools need a teacher and the school dashboard needs the principal. Lessons need any account.
-  const requiredRole: Role | null = isUpload || isStudio || isQuestions ? 'teacher' : isSchool ? 'admin' : null
+  const requiredRole: Role | null = isUpload || isStudio || isQuestions || isInsights ? 'teacher' : isSchool ? 'admin' : null
   const needsAccount = isReader || requiredRole !== null
   const checking = needsAccount && !account && !session.ready
   const showLogin = isLogin || (needsAccount && !account && session.ready)
@@ -168,6 +171,8 @@ export default function App() {
           ? t('Teacher Studio', 'ஆசிரியர் அரங்கு')
           : isQuestions
             ? t('Student questions', 'மாணவர் கேள்விகள்')
+          : isInsights
+            ? t('Class insights', 'வகுப்பு நுண்ணறிவு')
           : isSchool
             ? t('School dashboard', 'பள்ளிப் பார்வைப் பலகை')
             : lessonId
@@ -246,6 +251,7 @@ export default function App() {
           {account?.role === 'teacher' && navLink('teacher', t('Teacher Studio', 'ஆசிரியர் அரங்கு'), <Presentation />, isStudio)}
           {account?.role === 'teacher' && navLink('questions', t('Student questions', 'மாணவர் கேள்விகள்'), <MessageCircleQuestion />, isQuestions,
             { count: doubtCount, label: t(`${doubtCount} waiting`, `${doubtCount} காத்திருக்கின்றன`) })}
+          {account?.role === 'teacher' && navLink('insights', t('Class insights', 'வகுப்பு நுண்ணறிவு'), <ChartColumn />, isInsights)}
           {navLink('library', libraryLabel, <BookOpen />, isReader, account?.role === 'student'
             ? { count: doubtCount, label: t(`${doubtCount} new ${doubtCount === 1 ? 'answer' : 'answers'} from your teachers`, `ஆசிரியர்களிடமிருந்து ${doubtCount} புதிய பதில்கள்`) } : undefined)}
         </div>
@@ -392,6 +398,8 @@ export default function App() {
             <VideoUpload account={account} onOpenStudent={(id) => navigate('student/' + id)} onOpenQuestions={() => navigate('questions')} />
           ) : isQuestions && account?.role === 'teacher' ? (
             <QuestionQueue account={account} onOpenLesson={(id) => navigate('student/' + id)} />
+          ) : isInsights && account?.role === 'teacher' ? (
+            <ClassInsights account={account} onOpenLesson={(id) => navigate('student/' + id)} onOpenQuestions={() => navigate('questions')} />
           ) : isStudio && account?.role === 'teacher' ? (
             <TeacherStudio account={account} onOpenStudent={(id) => navigate('student/' + id)} />
           ) : account ? (
@@ -543,6 +551,14 @@ export default function App() {
                 <strong>{t('Nothing is left unexplained', 'எதுவும் விளக்கப்படாமல் விடுபடாது')}</strong>
                 <small>{t('KuralVizhi explains the steps a teacher skipped and the questions a lesson does not answer, and says the explanation is its own. The question reaches the teacher, who can confirm it or answer in their own words.',
                   'ஆசிரியர் விட்ட படிகளையும், பாடம் பதில் சொல்லாத கேள்விகளையும் குரல்விழி விளக்கி, அது தன் சொந்த விளக்கம் என்றும் சொல்கிறது. கேள்வி ஆசிரியரையும் சென்றடைகிறது; அவர் அந்த விளக்கத்தை உறுதிசெய்யலாம், அல்லது தம் சொற்களில் பதில் சொல்லலாம்.')}</small>
+              </span>
+            </div>
+            <div>
+              <ChartColumn />
+              <span>
+                <strong>{t('See where the class got lost', 'வகுப்பு எங்கே தடுமாறியது என்று பாருங்கள்')}</strong>
+                <small>{t('Each question is placed on the part of the lesson where it was asked, so teachers see which part to re-teach and how much of their time KuralVizhi saved.',
+                  'ஒவ்வொரு கேள்வியும் அது கேட்கப்பட்ட பாடப் பகுதியில் குறிக்கப்படுகிறது. எந்தப் பகுதியை மீண்டும் கற்பிக்க வேண்டும், குரல்விழி தங்கள் நேரத்தை எவ்வளவு மிச்சப்படுத்தியது என்பதை ஆசிரியர்கள் பார்க்கிறார்கள்.')}</small>
               </span>
             </div>
             <div>

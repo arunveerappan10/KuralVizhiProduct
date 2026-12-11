@@ -1,8 +1,11 @@
 import express from 'express'
 import { z } from 'zod'
-import { sessionTime, type LessonSummary } from '../src/core'
-import { canView, subjectOf } from '../src/auth/access'
-import { isStudent, type Account } from '../src/auth/accounts'
+import {
+  boardOutline, questionMap, reportedQuestions, sessionTime, timeSaved, videoOutline,
+  type LessonActivity, type LessonSummary, type PartOutline, type QuestionMap,
+} from '../src/core'
+import { canAnswer, canView, subjectOf } from '../src/auth/access'
+import { isStudent, type Account, type Student } from '../src/auth/accounts'
 import type { ActivityStore } from './activity'
 import type { DoubtStore } from './doubts'
 import type { PeopleStore } from './people'
@@ -18,7 +21,10 @@ const eventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('progress'), lessonId: identifier,
     timeMs: z.number().int().min(0).max(10 * 60 * 1000), positionMs: z.number().int().min(0).max(24 * 60 * 60 * 1000),
   }).strict(),
-  z.object({ kind: z.literal('ask'), lessonId: identifier, question: z.string().trim().min(1).max(1000) }).strict(),
+  z.object({
+    kind: z.literal('ask'), lessonId: identifier, question: z.string().trim().min(1).max(1000),
+    atMs: z.number().int().min(0).max(24 * 60 * 60 * 1000).optional(),
+  }).strict(),
 ])
 
 /** Every board lesson and class video, in the form the school report and students' questions use. */
@@ -48,17 +54,46 @@ export function schoolRoutes(stores: {
     return pinIssuedAt ? { ...person, pinIssuedAt } : person
   }
 
+  /** Where students asked the most in each lesson that has placed questions. */
+  function questionMaps(lessons: LessonSummary[], activity: LessonActivity[]): QuestionMap[] {
+    const outlines = new Map<string, PartOutline[]>([
+      ...stores.lessons.list().map((lesson) => [lesson.id, boardOutline(lesson)] as const),
+      ...(stores.videos?.list() ?? []).map((video) => [video.id, videoOutline(video)] as const),
+    ])
+    const byLesson = new Map<string, LessonActivity[]>()
+    for (const record of activity) {
+      const list = byLesson.get(record.lessonId)
+      if (list) list.push(record)
+      else byLesson.set(record.lessonId, [record])
+    }
+    return lessons.flatMap((lesson) => {
+      const map = questionMap(lesson.id, outlines.get(lesson.id) ?? [], byLesson.get(lesson.id) ?? [])
+      return map ? [map] : []
+    })
+  }
+
   router.get('/school/report', (_request, response) => {
     const account = signedIn(response)
     if (account.role === 'student') throw new RequestError(403, 'Class reports are for teachers and the principal.')
     const lessons = summaries().filter((lesson) => canView(account, lesson))
-    const visible = new Set(lessons.map((lesson) => lesson.id))
+    const byId = new Map(lessons.map((lesson) => [lesson.id, lesson]))
     // History of students who have left the school is not reported.
-    const students = new Set(stores.people.list().filter(isStudent).map((student) => student.id))
+    const students = new Map(stores.people.list().filter(isStudent).map((student): [string, Student] => [student.id, student]))
+    const activity = stores.activity.list().filter((record) => byId.has(record.lessonId) && students.has(record.studentId))
+    // A teacher's time is saved on questions they would answer: their subjects, from students in their classes.
+    const theirs = (subjectId: LessonSummary['subjectId'], classId: string) => account.role === 'admin' || (subjectId !== undefined && canAnswer(account, { subjectId, classId }))
+    const now = new Date()
     response.json({
-      generatedAt: new Date().toISOString(),
+      generatedAt: now.toISOString(),
       lessons,
-      activity: stores.activity.list().filter((record) => visible.has(record.lessonId) && students.has(record.studentId)),
+      // The latest questions of each record. The rest stay here, for the question maps and the week's count.
+      activity: activity.map((record) => record.recent.length > reportedQuestions ? { ...record, recent: record.recent.slice(0, reportedQuestions) } : record),
+      maps: questionMaps(lessons, activity),
+      saved: timeSaved(
+        activity.filter((record) => theirs(byId.get(record.lessonId)!.subjectId, students.get(record.studentId)!.classId)),
+        stores.doubts.list().filter((doubt) => theirs(doubt.subjectId, doubt.classId)),
+        now,
+      ),
     })
   })
 

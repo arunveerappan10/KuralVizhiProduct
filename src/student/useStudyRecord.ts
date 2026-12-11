@@ -44,8 +44,11 @@ export function useStudyRecord(lessonId: string, enabled: boolean) {
       current.positionMs = Math.max(current.positionMs, positionMs)
       current.changed = true
     },
-    asked(question: string) {
-      if (enabled && question.trim()) reportActivity({ kind: 'ask', lessonId, question: question.trim().slice(0, 1000) })
+    /** A question, with where the student was on the lesson clock, so teachers see where the class got lost. */
+    asked(question: string, atMs?: number) {
+      if (!enabled || !question.trim()) return
+      const place = atMs !== undefined && Number.isFinite(atMs) ? { atMs: Math.round(Math.max(0, atMs)) } : {}
+      reportActivity({ kind: 'ask', lessonId, question: question.trim().slice(0, 1000), ...place })
     },
   }), [lessonId, enabled])
 }

@@ -20,7 +20,8 @@
     "test:login-browser": "node tests/login-browser.mjs",
     "test:school-browser": "node tests/school-browser.mjs",
     "test:questions-browser": "node tests/questions-browser.mjs",
-    "test:tamil-browser": "node tests/tamil-browser.mjs"
+    "test:tamil-browser": "node tests/tamil-browser.mjs",
+    "test:insights-browser": "node tests/insights-browser.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.19.0",

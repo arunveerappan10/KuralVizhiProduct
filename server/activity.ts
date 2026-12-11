@@ -22,6 +22,9 @@ function roll(text: string): number {
   return (hash >>> 0) / 2 ** 32
 }
 
+/** The step students find hardest in each demonstration lesson, which most sample questions are about. */
+const hardConcepts = new Set(['linear-balance-rule', 'geo-hypotenuse-concept', 'frac-same-denominator', 'matter-change-concept'])
+
 /**
  * Viewing history for the demonstration lessons, so the principal's dashboard has something to show before
  * students use it. Each record is marked as a sample, and a student's real use replaces it.
@@ -30,8 +33,15 @@ export function sampleActivity(now = new Date()): LessonActivity[] {
   const records: LessonActivity[] = []
   for (const lesson of createDemoLessons()) {
     const duration = sessionTime(lesson)
-    const english = lesson.concepts.map((concept) => concept.label)
-    const tamil = lesson.concepts.map((concept) => concept.aliases.find((alias) => /[஀-௿]/u.test(alias)) ?? concept.label)
+    // Each question is asked on the board step where the teacher explains its answer.
+    const concepts = lesson.concepts.map((concept) => {
+      const start = lesson.segments.find((segment) => segment.id === concept.segmentIds[0])?.start ?? 0
+      return {
+        en: concept.label, ta: concept.aliases.find((alias) => /[஀-௿]/u.test(alias)) ?? concept.label,
+        atMs: Math.max(0, ...lesson.snapshots.filter((step) => step.at <= start).map((step) => step.at)),
+      }
+    })
+    const hard = lesson.concepts.findIndex((concept) => hardConcepts.has(concept.id))
     for (const student of demoAccounts.filter(isStudent)) {
       if (studentGrade(student) !== lesson.grade) continue
       const chance = roll(student.id + lesson.id)
@@ -40,7 +50,6 @@ export function sampleActivity(now = new Date()): LessonActivity[] {
       const spread = roll(lesson.id + student.id)
       const reached = Math.min(1, 0.25 + chance * 0.85)
       const lastAt = now.getTime() - Math.round(spread * 8 * day) - 2 * 60 * 60 * 1000
-      const asked = student.language === 'ta' ? tamil : english
       const questions = Math.floor(chance * 10) % 4
       records.push({
         studentId: student.id, lessonId: lesson.id, sample: true,
@@ -50,10 +59,11 @@ export function sampleActivity(now = new Date()): LessonActivity[] {
         timeMs: Math.round((2 + chance * 7) * 60_000),
         furthestMs: Math.round(duration * reached),
         questions,
-        recent: Array.from({ length: questions }, (_, index) => ({
-          at: new Date(lastAt - index * 40 * 60 * 1000).toISOString(),
-          text: asked[(index + Math.floor(spread * 7)) % asked.length],
-        })),
+        recent: Array.from({ length: questions }, (_, index) => {
+          // About half of the questions are about the lesson's hardest step.
+          const asked = concepts[hard >= 0 && roll(student.id + lesson.id + index) < 0.5 ? hard : (index + Math.floor(spread * 7)) % concepts.length]
+          return { at: new Date(lastAt - index * 40 * 60 * 1000).toISOString(), text: student.language === 'ta' ? asked.ta : asked.en, atMs: asked.atMs }
+        }),
       })
     }
   }

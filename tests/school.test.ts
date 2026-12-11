@@ -74,7 +74,7 @@ test('teachers see their own subjects, students their own class, and the princip
   assert.ok(!canFile(ramesh, 'social', 5), 'and only for classes they teach')
 })
 
-test('study records add time, keep the furthest point and the latest five questions, and replace sample history', () => {
+test('study records add time, keep the furthest point and the latest questions, and replace sample history', () => {
   const at = new Date('2026-12-10T10:00:00Z')
   let record = applyActivity(undefined, 'student-priya', { kind: 'open', lessonId: 'demo-fractions' }, 20000, at)
   record = applyActivity(record, 'student-priya', { kind: 'progress', lessonId: 'demo-fractions', timeMs: 15000, positionMs: 12000 }, 20000, at)
@@ -83,11 +83,13 @@ test('study records add time, keep the furthest point and the latest five questi
   assert.equal(record.furthestMs, 12000)
   record = applyActivity(record, 'student-priya', { kind: 'progress', lessonId: 'demo-fractions', timeMs: 0, positionMs: 50000 }, 20000, at)
   assert.equal(completion(record, 20000), 1, 'Progress stops at the end of the lesson')
-  for (let index = 1; index <= 6; index++) {
+  for (let index = 1; index <= 52; index++) {
     record = applyActivity(record, 'student-priya', { kind: 'ask', lessonId: 'demo-fractions', question: ' Question ' + index + ' ' }, 20000, at)
   }
-  assert.equal(record.questions, 6)
-  assert.deepEqual(record.recent.map((entry) => entry.text), ['Question 6', 'Question 5', 'Question 4', 'Question 3', 'Question 2'])
+  assert.equal(record.questions, 52)
+  assert.equal(record.recent.length, 50, 'The latest fifty questions are kept')
+  assert.deepEqual(record.recent.slice(0, 2).map((entry) => entry.text), ['Question 52', 'Question 51'])
+  assert.equal(record.recent.at(-1)!.text, 'Question 3')
 
   const samples = sampleActivity(at)
   const lessons = new Map(createDemoLessons().map((lesson) => [lesson.id, lesson]))

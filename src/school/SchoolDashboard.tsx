@@ -13,6 +13,7 @@ import {
 } from '../auth/accounts'
 import { addPerson, listDoubts, listPeople, removePerson, resetPin, schoolReport, updatePerson, type IssuedPin } from '../schoolApi'
 import { problemText, useWords } from '../i18n'
+import { partName, QuestionMapView, TimeSavedBand } from '../components/Insights'
 import { demoTitle } from '../student/tamilDemo'
 import './school.css'
 
@@ -539,6 +540,17 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
     const unfiled = lessons.filter((item) => !item.isDemo && (!item.subjectId || item.grade === undefined)).length
     if (unfiled) insights.push({ tone: 'info', text: tamil ? `${unfiled} பாடங்களுக்கு இன்னும் வகுப்போ பாடப்பிரிவோ இல்லை, அதனால் மாணவர்களுக்கு அவை தெரியாது.`
       : `${unfiled} ${unfiled === 1 ? 'lesson has' : 'lessons have'} no class or subject yet, so students cannot see ${unfiled === 1 ? 'it' : 'them'}.` })
+    // The part of a lesson where students asked the most, across the school: where a class got lost.
+    const hardest = (report.maps ?? []).flatMap((map) => {
+      const item = live.find((lessonItem) => lessonItem.id === map.lessonId)
+      return item ? [{ item, map, part: map.parts[map.busiest] }] : []
+    }).sort((a, b) => b.part.questions - a.part.questions || b.part.students - a.part.students)[0]
+    if (hardest && hardest.part.questions >= 3) {
+      const where = partName(hardest.part, hardest.map.busiest, hardest.item, tamil)
+      insights.push({ tone: 'info', text: tamil
+        ? `${gradeName(hardest.item.grade!, true)} மாணவர்கள் “${demoTitle(hardest.item, true)}” பாடத்தின் “${where}” பகுதியில் மிக அதிகமாகக் கேள்வி கேட்டனர்: ${hardest.part.students} பேர், ${hardest.part.questions} கேள்விகள். அதை மீண்டும் கற்பிக்கலாம்.`
+        : `Students in ${gradeName(hardest.item.grade!)} asked the most at “${where}” in “${hardest.item.title}”: ${hardest.part.questions} questions from ${hardest.part.students} students. It may need re-teaching.` })
+    }
     const best = classes.map((item) => ({ item, progress: classStats(item).progress })).sort((a, b) => b.progress - a.progress)[0]
     if (best && best.progress > 0) insights.push({ tone: 'good', text: tamil ? `சராசரி முன்னேற்றத்தில் ${classLabel(best.item, true)} முதலிடத்தில் உள்ளது: ${percent(best.progress)}.`
       : `${classLabel(best.item)} has the highest average progress: ${percent(best.progress)}.` })
@@ -654,6 +666,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
         <div className="sd-tile"><TrendingUp size={18} /><strong>{percent(view.progress)}</strong><span>{t('Average progress', 'சராசரி முன்னேற்றம்')}</span><small>{t('Share of each class’s lessons reached', 'ஒவ்வொரு வகுப்பின் பாடங்களில் எட்டிய பங்கு')}</small></div>
         <div className="sd-tile"><MessageCircleQuestion size={18} /><strong>{view.questions}</strong><span>{t('Questions asked', 'கேட்ட கேள்விகள்')}</span><small>{view.waiting ? t(`${view.waiting} waiting for a teacher`, `${view.waiting} ஆசிரியருக்காகக் காத்திருக்கின்றன`) : t('By voice or typing', 'குரலிலோ தட்டச்சிலோ')}</small></div>
       </div>
+      {report?.saved && <TimeSavedBand saved={report.saved} audience="principal" />}
 
       {view.insights.length > 0 && (
         <section className="sd-insights" aria-labelledby="sd-insights-title">
@@ -1010,6 +1023,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
       {openLesson && (() => {
         const stats = view.lesson(openLesson)
         const visible = view.live.includes(openLesson)
+        const map = report?.maps?.find((item) => item.lessonId === openLesson.id)
         const questions = stats.viewers.flatMap((record) => record.recent.map((entry) => ({ ...entry, studentId: record.studentId })))
           .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8)
         const teacher = teacherName(openLesson.teacherId)
@@ -1029,6 +1043,12 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
                 </div>
                 {stats.notStarted.length > 0 && (
                   <p className="sd-waiting"><Clock3 size={15} />{t('Not started yet: ', 'இன்னும் தொடங்காதவர்கள்: ')}{stats.notStarted.map((person) => nameOf(person)).join(', ')}</p>
+                )}
+                {map && (
+                  <>
+                    <h3 className="sd-sheet-heading">{t('Where the class got lost', 'வகுப்பு எங்கே தடுமாறியது')}</h3>
+                    <QuestionMapView key={map.placed} map={map} lesson={openLesson} title={titleOf(openLesson)} audience="principal" />
+                  </>
                 )}
                 <div className="sd-table-wrap">
                   <table className="sd-table">

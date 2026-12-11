@@ -168,8 +168,12 @@ try {
   await meena.getByRole('heading', { name: 'மாணவர் கேள்விகள்', exact: true }).waitFor()
   await settle(meena)
   await check(meena, 'student questions')
+  await meena.goto(url('insights'))
+  await meena.getByRole('heading', { name: 'உங்கள் வகுப்பு எங்கே தடுமாறியது', exact: true }).waitFor()
+  await settle(meena)
+  await check(meena, 'class insights')
   await meena.close()
-  console.log('PASS · a teacher who teaches in Tamil gets Class videos, Teacher Studio and its dialogs, and Student questions in Tamil')
+  console.log('PASS · a teacher who teaches in Tamil gets Class videos, Teacher Studio and its dialogs, Student questions and Class insights in Tamil')
 
   // Kavitha Raman switches to Tamil and answers Nila's mathematics question. The science teacher answers too.
   const kavitha = await open('teacher', 'Continue as Kavitha Raman')
@@ -183,6 +187,17 @@ try {
   await card.getByRole('button', { name: 'பதிலை அனுப்பு', exact: true }).click()
   await kavitha.getByRole('status').filter({ hasText: 'பதில் அனுப்பப்பட்டது.' }).waitFor()
   await check(kavitha, 'student questions, after answering')
+  // Where her classes got lost: a lesson's busiest part, another part, the table of every part, and a column pointed at.
+  await kavitha.goto(url('insights'))
+  await kavitha.getByRole('heading', { name: 'உங்கள் வகுப்பு எங்கே தடுமாறியது', exact: true }).waitFor()
+  const linear = kavitha.locator('.ci-lesson').filter({ has: kavitha.getByRole('heading', { name: 'நேரியல் சமன்பாடுகள்', exact: true }) })
+  await linear.getByText('இந்தப் பகுதியை மீண்டும் கற்பியுங்கள்.', { exact: true }).waitFor()
+  await check(kavitha, 'class insights')
+  await linear.locator('.qm-column').first().click()
+  await linear.getByText('எல்லாப் பகுதிகளையும் அட்டவணையாகக் காட்டு', { exact: true }).click()
+  await linear.locator('.qm-table tbody tr').first().waitFor()
+  await linear.locator('.qm-column').nth(1).hover()
+  await check(kavitha, 'class insights, another part and the table')
   await kavitha.close()
   const senthil = await browser.newContext()
   await senthil.request.post(new URL('/api/session', base).href, { data: { accountId: 'teacher-senthil' }, headers: { origin: base.origin } })
@@ -194,7 +209,7 @@ try {
     })).ok())
   }
   await senthil.close()
-  console.log('PASS · a teacher who chooses Tamil answers a student’s question in Tamil')
+  console.log('PASS · a teacher who chooses Tamil answers a student’s question and sees where her classes got lost in Tamil')
 
   // Back to Nila: My lessons lists the answers, with the lessons' Tamil names. Pages she may not open say so in Tamil.
   await page.goto(url('library'))

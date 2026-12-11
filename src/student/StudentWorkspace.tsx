@@ -422,7 +422,7 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
     resetPlayback()
     setSent(null)
     const evidence = askQuestion(lesson, { text, language, snapshotId: snapshot?.id })
-    record.asked(text)
+    record.asked(text, snapshot?.at)
     const answered = evidence && lesson.segments.find((item) => item.id === evidence.segmentId)
     let spoken: SpeechPart[]
     if (evidence && answered) {

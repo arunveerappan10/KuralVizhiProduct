@@ -1,0 +1,110 @@
+/* "Where the class got lost" and teacher time saved, on the teacher's Class insights page and the principal's dashboard. */
+.qm, .qm-saved, .ci-page {
+  --qm-ink: var(--ink, #192e2b);
+  --qm-muted: var(--muted, #586760);
+  --qm-line: var(--line, #dce2da);
+  --qm-paper: var(--surface, #fff);
+  /* The busiest part is the one accent bar; every other part is the quiet context grey (3:1 on white). */
+  --qm-accent: var(--teal, #126c54);
+  --qm-context: #86978d;
+}
+.qm { display: grid; gap: 8px; min-width: 0; color: var(--qm-ink); }
+.qm button { font: inherit; cursor: pointer; }
+.qm :is(button, summary):focus-visible { outline: 3px solid #af6814; outline-offset: 2px; }
+
+.qm-readout { margin: 0; min-height: 1.4em; color: var(--qm-muted); font-size: .82rem; line-height: 1.4; overflow-wrap: anywhere; }
+.qm-readout strong { color: var(--qm-ink); }
+
+/* A column's slot is at most 92px wide, so a lesson with few parts keeps narrow columns instead of wide bands. */
+.qm-plot, .qm-axis { width: min(100%, calc(var(--qm-n, 12) * 92px)); }
+.qm-plot { display: flex; align-items: stretch; gap: 2px; height: 140px; padding-top: 22px; border-bottom: 1px solid var(--qm-line); }
+.qm-column { position: relative; flex: 1 1 0; min-width: 6px; display: flex; align-items: flex-end; justify-content: center; padding: 0; border: 0; border-radius: 6px 6px 0 0; background: transparent; color: inherit; }
+.qm-column:hover { background: color-mix(in srgb, var(--qm-line) 45%, transparent); }
+.qm-column[aria-pressed="true"] { background: color-mix(in srgb, var(--qm-accent) 10%, transparent); }
+.qm-bar { display: block; width: clamp(4px, 62%, 24px); height: var(--qm-h); min-height: 3px; border-radius: 4px 4px 0 0; background: var(--qm-context); }
+.qm-column[data-busiest] .qm-bar { background: var(--qm-accent); }
+.qm-column:hover .qm-bar { filter: brightness(1.12); }
+.qm-cap { position: absolute; left: 0; right: 0; bottom: calc(var(--qm-h) + 3px); text-align: center; font-size: .8rem; font-weight: 700; line-height: 1.2; color: var(--qm-ink); pointer-events: none; }
+
+.qm-axis { display: flex; gap: 2px; margin-top: -4px; }
+.qm-axis span { flex: 1 1 0; min-width: 6px; text-align: center; color: var(--qm-muted); font-size: .72rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: visible; }
+.qm-axis span[data-chosen] { color: var(--qm-ink); font-weight: 750; }
+
+.qm-part { display: grid; gap: 6px; margin-top: 4px; padding: 12px 14px; border: 1px solid var(--qm-line); border-radius: 12px; background: var(--qm-paper); }
+.qm-part h4 { margin: 0; font-size: 1.02rem; line-height: 1.3; overflow-wrap: anywhere; }
+.qm-where { margin: 0; color: var(--qm-muted); font-size: .74rem; font-weight: 700; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.qm-count { margin: 0; font-size: .9rem; line-height: 1.5; }
+.qm-label { margin: 4px 0 0; color: var(--qm-muted); font-size: .76rem; font-weight: 700; }
+.qm-asked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.qm-asked li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; padding: 6px 10px; border-left: 3px solid var(--qm-accent); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--qm-accent) 5%, var(--qm-paper)); font-size: .88rem; line-height: 1.45; }
+.qm-asked li span { overflow-wrap: anywhere; }
+.qm-asked b { flex-shrink: 0; color: var(--qm-muted); font-size: .8rem; }
+.qm-said { display: grid; gap: 2px; margin: 0; font-size: .86rem; line-height: 1.5; }
+.qm-said .qm-label { margin: 4px 0 0; }
+.qm-said q { color: var(--qm-ink); overflow-wrap: anywhere; }
+.qm-skipped, .qm-reteach { display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 0; padding: 8px 10px; border-radius: 10px; font-size: .86rem; line-height: 1.5; }
+.qm-skipped { background: #fbf1e4; color: #6d3b08; }
+.qm-reteach { background: color-mix(in srgb, var(--qm-accent) 9%, var(--qm-paper)); }
+.qm-skipped svg, .qm-reteach svg { flex-shrink: 0; margin-top: 3px; }
+.qm-reteach svg { color: var(--qm-accent); }
+
+.qm-table summary { width: fit-content; color: var(--qm-muted); font-size: .82rem; font-weight: 650; cursor: pointer; }
+.qm-table table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: .84rem; }
+.qm-table :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--qm-line); text-align: left; vertical-align: top; }
+.qm-table thead th { color: var(--qm-muted); font-size: .74rem; font-weight: 700; }
+.qm-table td { font-variant-numeric: tabular-nums; }
+.qm-table tbody th { font-weight: 600; overflow-wrap: anywhere; }
+
+/* Teacher time saved: one hero figure, the two counts behind it, and the estimate it rests on. */
+.qm-saved { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; margin-top: 1.2rem; padding: 16px 18px; border: 1px solid color-mix(in srgb, var(--qm-accent) 35%, var(--qm-line)); border-radius: 14px; background: color-mix(in srgb, var(--qm-accent) 6%, var(--qm-paper)); color: var(--qm-ink); }
+.qm-saved-icon { color: var(--qm-accent); align-self: start; margin-top: 8px; }
+.qm-saved-main { display: grid; gap: 2px; min-width: 0; }
+.qm-saved-value { font-size: 3rem; font-weight: 650; line-height: 1; letter-spacing: -.04em; }
+.qm-saved h2 { margin: 0; font-size: .95rem; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--qm-ink); }
+.qm-saved-figures { display: flex; gap: 10px; margin: 0; }
+.qm-saved-figures div { display: grid; gap: 2px; min-width: 7.5rem; padding: 8px 12px; border-radius: 10px; background: var(--qm-paper); }
+.qm-saved-figures dt { color: var(--qm-muted); font-size: .76rem; font-weight: 650; }
+.qm-saved-figures dd { margin: 0; font-size: 1.35rem; font-weight: 700; }
+.qm-saved-note { grid-column: 2 / -1; margin: 4px 0 0; color: var(--qm-muted); font-size: .8rem; line-height: 1.5; }
+
+/* The teacher's Class insights page. */
+.ci-page { max-width: 980px; min-width: 0; color: var(--qm-ink); }
+.ci-page button { font: inherit; cursor: pointer; }
+.ci-page button:focus-visible { outline: 3px solid #af6814; outline-offset: 3px; }
+.ci-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.ci-head h1 { margin: .3rem 0 .5rem; font-size: clamp(1.7rem, 3.4vw, 2.4rem); line-height: 1.1; letter-spacing: -.045em; font-weight: 680; }
+.ci-head p { margin: 0; max-width: 66ch; color: var(--qm-muted); line-height: 1.6; }
+.ci-kicker { display: inline-flex; align-items: center; gap: 7px; color: var(--qm-accent); font-size: .7rem; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+.ci-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; border: 1px solid var(--qm-line); border-radius: 8px; padding: 8px 13px; background: var(--qm-paper); color: var(--qm-ink); font-size: .84rem; font-weight: 650; white-space: nowrap; }
+.ci-button:hover { background: #f0f3ec; }
+.ci-button:disabled { opacity: .55; cursor: progress; }
+.ci-lessons { display: grid; gap: 14px; margin-top: 1.6rem; }
+.ci-lessons > h2 { margin: 0; font-size: 1.15rem; }
+.ci-lesson { display: grid; gap: 10px; padding: 16px 18px; border: 1px solid var(--qm-line); border-radius: 14px; background: var(--qm-paper); min-width: 0; }
+.ci-lesson > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.ci-lesson h3 { margin: 0; font-size: 1.1rem; line-height: 1.3; }
+.ci-lesson header p { margin: 3px 0 0; color: var(--qm-muted); font-size: .84rem; }
+.ci-state, .ci-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--qm-muted); line-height: 1.6; }
+.ci-state { padding: 2rem 0; }
+.ci-empty { margin: 0; padding: 16px 18px; border: 1px dashed var(--qm-line); border-radius: 14px; }
+.ci-error { display: flex; gap: 8px; align-items: flex-start; margin: 1rem 0 0; padding: .6rem .8rem; border-radius: 10px; background: #fbecea; color: #8f2d27; font-size: .88rem; line-height: 1.5; }
+.ci-error svg { flex-shrink: 0; margin-top: 2px; }
+.ci-footer { margin: 1.4rem 0 0; }
+.ci-spin { animation: ci-spin 1s linear infinite; }
+@keyframes ci-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ci-spin { animation: none; } }
+
+@media (max-width: 720px) {
+  .qm-saved { grid-template-columns: auto minmax(0, 1fr); }
+  .qm-saved-figures { grid-column: 1 / -1; }
+  .qm-saved-figures div { flex: 1 1 0; min-width: 0; }
+  .qm-saved-note { grid-column: 1 / -1; }
+  .qm-saved-value { font-size: 2.4rem; }
+  .ci-head { flex-direction: column; }
+}
+html[data-contrast="high"] :is(.qm, .qm-saved, .ci-page) { --qm-muted: #2d3a35; --qm-line: #6f7d76; --qm-context: #5f7067; }
+@media (forced-colors: active) {
+  .qm-bar { background: CanvasText; }
+  .qm-column[data-busiest] .qm-bar { background: Highlight; }
+  .qm-column[aria-pressed="true"] { outline: 2px solid Highlight; }
+}

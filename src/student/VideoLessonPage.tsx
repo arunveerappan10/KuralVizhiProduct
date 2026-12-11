@@ -116,7 +116,7 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
     const question = tamil
       ? `வகுப்பில் ஆசிரியர் இந்தப் படியை விளக்கவில்லை: “${gapText(gap)}”. இதை எனக்கு விளக்குங்கள்.`
       : `My teacher did not explain this step in the class: “${gap.text}”. Please explain it to me.`
-    void ask(question, shown, true)
+    void ask(question, shown, gap)
   }
 
   /** The skipped steps, read aloud. The first one is then offered, so "yes" explains it. */
@@ -193,20 +193,25 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
       `பகுதி ${target + 1}, மொத்தம் ${sections.length}: ${part.titleTa}. காட்டு என்று சொன்னால் இந்தப் பகுதியைப் பார்க்கலாம்.`)])
   }
 
-  /** Asks the tutor. `shown` is what the conversation shows and the school sees, when it differs from the request. */
-  async function ask(question: string, shown = question, aboutSkippedStep = false) {
+  /**
+   * Asks the tutor. `shown` is what the conversation shows and the school sees, when it differs from the request.
+   * A request to explain a skipped step is placed, for the teacher, where the step was skipped.
+   */
+  async function ask(question: string, shown = question, skipped?: SkippedStep) {
+    const aboutSkippedStep = skipped !== undefined
     const element = video.current
     if (element && !element.paused) {
       quietPause.current = true
       element.pause()
     }
     const history: TutorTurn[] = turns.slice(-12).map((turn) => ({ role: turn.role, text: turn.reply?.speech ?? turn.text }))
+    const atMs = Math.round((element?.currentTime ?? 0) * 1000)
     addTurn({ role: 'student', text: shown })
-    record.asked(shown)
+    record.asked(shown, skipped?.at ?? atMs)
     setThinking(true)
     conversation.say([phrase('Let me check.', 'ஒரு நிமிடம், பார்க்கிறேன்.')])
     try {
-      const reply = await askVideo(lesson.id, { question, language, history, atMs: Math.round((element?.currentTime ?? 0) * 1000) })
+      const reply = await askVideo(lesson.id, { question, language, history, atMs })
       addTurn({ role: 'tutor', text: reply.display || reply.speech, reply, question: shown })
       if (reply.momentMs !== null) {
         lastMoment.current = reply.momentMs
