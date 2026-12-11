@@ -89,6 +89,9 @@ try {
   await page.waitForFunction(() => window.printed)
   assert.deepEqual(await page.evaluate(() => window.printed), [tamil], 'Only Karthik’s report is printed')
   await page.emulateMedia({ media: 'print' })
+  // Printing one report narrows the sheet to it, and the page puts every family's report back once printing returns.
+  // The stand-in for printing returns at once, so wait for that before counting.
+  await page.waitForFunction(count => document.querySelectorAll('.print-sheet .pr-print').length === count, set.reports.length).catch(() => undefined)
   assert.equal(await page.locator('.print-sheet .pr-print').count(), set.reports.length, 'Print all reports prints one page for each family')
   assert.ok(await page.locator('.print-sheet .pr-print').first().isVisible())
   assert.ok(!(await page.locator('.pr-page h1').isVisible()), 'The page itself does not print')
