@@ -34,13 +34,15 @@
 .auth-language button { border: 0; background: transparent; color: var(--auth-muted); border-radius: 6px; padding: 5px 9px; font-size: .78rem; font-weight: 600; }
 .auth-language button[aria-pressed="true"] { background: var(--auth-ink); color: var(--auth-paper); }
 
-.auth-card { width: 100%; max-width: 520px; display: grid; gap: 1rem; padding: clamp(1.2rem, 3vw, 2rem); border: 1px solid var(--auth-line); border-radius: 18px; background: var(--auth-paper); }
+/* One column that never grows wider than the card: the PIN box's natural width depends on the platform's font
+   measurements, and on Linux and Android it can exceed a phone's width. */
+.auth-card { width: 100%; max-width: 520px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: clamp(1.2rem, 3vw, 2rem); border: 1px solid var(--auth-line); border-radius: 18px; background: var(--auth-paper); }
 .auth-card h2 { margin: 0; font-size: 1.9rem; letter-spacing: -.04em; }
 .auth-school { margin: -.6rem 0 0; color: var(--auth-muted); font-size: .9rem; }
 .auth-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 4px; border-radius: 12px; background: color-mix(in srgb, var(--auth-line) 45%, var(--auth-paper)); }
 .auth-roles button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; min-height: 46px; padding: 6px; border: 0; border-radius: 9px; background: transparent; color: var(--auth-muted); font-weight: 650; line-height: 1.2; text-align: center; }
 .auth-roles button[aria-checked="true"] { background: var(--auth-paper); color: var(--auth-teal); box-shadow: 0 1px 3px rgba(20, 40, 35, .16); }
-.auth-form { display: grid; gap: .55rem; }
+.auth-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; }
 .auth-form label { font-size: .82rem; font-weight: 650; color: var(--auth-muted); }
 .auth-phone { display: flex; border: 1px solid var(--auth-line); border-radius: 10px; overflow: hidden; background: var(--auth-paper); }
 .auth-phone:focus-within { outline: 3px solid var(--auth-teal); outline-offset: 2px; }
