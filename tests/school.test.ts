@@ -9,7 +9,7 @@ import test, { type TestContext } from 'node:test'
 import { createApp } from '../server/app'
 import { sampleActivity } from '../server/activity'
 import { canEdit, canFile, canView } from '../src/auth/access'
-import { demoAccounts as accounts, isStudent, isTeacher, schoolClasses, studentGrade, type Account } from '../src/auth/accounts'
+import { demoAccounts as accounts, demoClasses, isStudent, isTeacher, studentGrade, type Account } from '../src/auth/accounts'
 import {
   addSegment, appendSnapshot, applyActivity, completion, createDemoLessons, createLesson, sessionTime, subjectFromText,
   type Lesson, type LessonActivity, type SchoolReport,
@@ -41,8 +41,8 @@ test('the demonstration school is consistent', () => {
   assert.ok(accounts.every((item) => /^\d{10}$/.test(item.phone)))
   for (const role of ['admin', 'teacher', 'student'] as const) assert.ok(accounts.some((item) => item.role === role && item.featured), role)
   assert.ok(studentList.every((student) => studentGrade(student) !== undefined), 'Every student is in a class')
-  assert.ok(teachers.every((teacher) => teacher.classIds.every((id) => schoolClasses.some((item) => item.id === id))))
-  assert.ok(schoolClasses.every((item) => teachers.some((teacher) => teacher.classTeacherOf === item.id)), 'Every class has a class teacher')
+  assert.ok(teachers.every((teacher) => teacher.classIds.every((id) => demoClasses.some((item) => item.id === id))))
+  assert.ok(demoClasses.every((item) => teachers.some((teacher) => teacher.classTeacherOf === item.id)), 'Every class has a class teacher')
   for (const lesson of createDemoLessons()) {
     assert.ok(lesson.subjectId && lesson.grade && lesson.teacherId, lesson.id + ' is filed')
     const teacher = account(lesson.teacherId!)

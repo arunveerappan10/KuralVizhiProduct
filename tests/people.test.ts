@@ -76,7 +76,7 @@ test('the principal adds teachers and students, who can then sign in with their 
     [{ role: 'student', name: 'Ravi', phone: '12345', language: 'en', classId: '5-A' }, 400, /10-digit mobile number/],
     [{ role: 'student', name: 'Ravi', phone: '5876543210', language: 'en', classId: '5-A' }, 400, /starts with 6, 7, 8 or 9/],
     [{ role: 'student', name: 'R', phone: '9876543211', language: 'en', classId: '5-A' }, 400, /at least two letters/],
-    [{ role: 'student', name: 'Ravi', phone: '9876543211', language: 'en', classId: '7-C' }, 400, /./],
+    [{ role: 'student', name: 'Ravi', phone: '9876543211', language: 'en', classId: '13-A' }, 400, /from 1 to 12 and a section from A to H/],
     [{ role: 'teacher', name: 'Ravi', phone: '9876543211', language: 'en', subjects: [], classIds: ['5-A'] }, 400, /at least one subject/],
     [{ role: 'teacher', name: 'Ravi', phone: '9876543211', language: 'en', subjects: ['english'], classIds: [] }, 400, /at least one class/],
     [{ role: 'teacher', name: 'Ravi', phone: '9876543211', language: 'en', subjects: ['english'], classIds: ['5-A'], classTeacherOf: '9-A' }, 400, /must also teach that class/],
@@ -121,6 +121,33 @@ test('the principal adds teachers and students, who can then sign in with their 
   assert.equal(saved.version, 1)
   assert.equal(saved.people.length, 23 + 2, 'The demonstration school and the two people added')
   await again.byPhone('teacher', '8765432109')
+})
+
+test('the principal can add people to any class from 1 to 12, in sections A to H', async (t) => {
+  const { as, byPhone } = await school(t)
+  const principal = await as('admin-revathi')
+  for (const classId of ['13-A', '0-B', '05-A', '7-Z', '7-a', '7 C', '']) {
+    const response = await principal.post('/school/people', { role: 'student', name: 'Ravi', phone: '9876543211', language: 'en', classId })
+    assert.equal(response.status, 400, classId)
+    assert.match((await response.json()).error, /from 1 to 12 and a section from A to H/)
+  }
+
+  // Class 7 C is new to the school. Its student has no lessons until a Class 7 lesson is published.
+  const student = await principal.post('/school/people', { role: 'student', name: 'Ravi Kumar', phone: '9876543211', language: 'en', classId: '7-C' })
+  assert.equal(student.status, 201)
+  const ravi = await student.json() as Account
+  assert.deepEqual(await (await (await byPhone('student', '9876543211')).call('/lessons')).json(), [])
+
+  // A teacher's classes are kept in school order, and a class teacher can lead a class of 11 or 12.
+  const teacher = await principal.post('/school/people', {
+    role: 'teacher', name: 'Nandhini Ram', phone: '8765432100', language: 'en', subjects: ['science'], classIds: ['11-C', '7-C', '9-A', '7-C'], classTeacherOf: '11-C',
+  })
+  assert.equal(teacher.status, 201)
+  const nandhini = await teacher.json() as Teacher
+  assert.deepEqual([nandhini.classIds, nandhini.classTeacherOf], [['7-C', '9-A', '11-C'], '11-C'])
+  const seen = await (await byPhone('teacher', '8765432100')).people()
+  assert.ok(seen.some((person) => person.id === ravi.id), 'She sees the students of Class 7 C')
+  assert.ok(!seen.some((person) => person.id === 'student-priya'), 'She does not teach Class 5 A')
 })
 
 test('a removed person is signed out at once, and a removed student’s history and questions are deleted', async (t) => {

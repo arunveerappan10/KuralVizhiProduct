@@ -144,15 +144,18 @@ try {
     await page.getByRole('heading', { name: 'Adding Fractions', exact: true, level: 1 }).waitFor()
     console.log('PASS · the principal sees classes, teachers, students, and who watched a lesson, including what was asked')
 
-    // The principal adds a student, who signs in with their number, and then removes them again.
+    // The principal adds a student to a class the school does not have yet. The student signs in with their number,
+    // and the class leaves the dashboard again when they are removed.
     const people = async () => (await context.request.get(new URL('/api/school/people', base).href)).json()
     const unique = String(Date.now()).slice(-8)
     const studentName = 'Test Student ' + unique
     const studentPhone = '97' + unique
     const teacherName = 'Test Teacher ' + unique
     const teacherPhone = '87' + unique
+    const classCount = (count) => page.getByRole('tab', { name: /^Classes/ }).getByText(String(count), { exact: true }).waitFor()
     try {
       await page.goto(url('school'))
+      await classCount(3)
       await page.getByRole('tab', { name: /^Students/ }).click()
       await page.getByRole('button', { name: 'Add student', exact: true }).click()
       const form = page.getByRole('dialog', { name: 'Add a student' })
@@ -160,14 +163,27 @@ try {
       await form.getByRole('alert').filter({ hasText: 'Enter the full name.' }).waitFor()
       await form.getByLabel('Full name').fill(studentName)
       await form.getByLabel('Mobile number').fill('90000 00202')
-      await form.getByLabel('Class').selectOption('10-B')
+      // Every standard from 1 to 12 and every section from A to H can be chosen.
+      const standardsOffered = await form.getByRole('combobox', { name: 'Class', exact: true }).locator('option:not([disabled])').allInnerTexts()
+      assert.deepEqual(standardsOffered, Array.from({ length: 12 }, (_, index) => `Class ${index + 1}`))
+      assert.deepEqual(await form.getByRole('combobox', { name: 'Section', exact: true }).locator('option').allInnerTexts(), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])
+      await form.getByRole('button', { name: 'Add student', exact: true }).click()
+      await form.getByRole('alert').filter({ hasText: 'Choose the student’s class.' }).waitFor()
+      await form.getByRole('combobox', { name: 'Class', exact: true }).selectOption('7')
+      await form.getByRole('combobox', { name: 'Section', exact: true }).selectOption('C')
+      await form.getByText('Class 7 C is a new class for the school. Add its teachers too', { exact: false }).waitFor()
       await form.getByRole('button', { name: 'Add student', exact: true }).click()
       await form.getByRole('alert').filter({ hasText: 'This mobile number already belongs to Karthik M.' }).waitFor()
       await form.getByLabel('Mobile number').fill(studentPhone)
       await form.getByRole('button', { name: 'Add student', exact: true }).click()
-      await page.getByRole('status').filter({ hasText: `Added ${studentName} to Class 10 B. They can sign in with +91 ${studentPhone.slice(0, 5)} ${studentPhone.slice(5)} and the code 123456.` }).waitFor()
+      await page.getByRole('status').filter({ hasText: `Added ${studentName} to Class 7 C. They can sign in with +91 ${studentPhone.slice(0, 5)} ${studentPhone.slice(5)} and the code 123456.` }).waitFor()
       await page.locator('.sd-tile').filter({ hasText: 'Students' }).getByText('18', { exact: true }).waitFor()
       await page.getByRole('button', { name: `${studentName}, details` }).waitFor()
+      await classCount(4)
+      await page.getByRole('group', { name: 'Class' }).getByRole('button', { name: 'Class 7 C', exact: true }).click()
+      assert.equal(await page.locator('.sd-students tbody tr').count(), 1, 'Only the new student is in Class 7 C')
+      await page.getByText('Classes 7 C and 10 B have no published lessons yet.').waitFor()
+      await page.getByText('Class 7 C has no teachers yet, so its students’ questions cannot reach a teacher.').waitFor()
 
       const newcomer = await browser.newContext({ viewport: { width: 1280, height: 900 } })
       const studentPage = await newcomer.newPage()
@@ -178,7 +194,7 @@ try {
       await studentPage.getByRole('button', { name: 'Send code', exact: true }).click()
       await studentPage.getByLabel('One-time code').fill('123456')
       await studentPage.getByRole('button', { name: 'Verify and sign in', exact: true }).click()
-      await studentPage.getByText(`Hello, Test · Class 10 B`).waitFor()
+      await studentPage.getByText(`Hello, Test · Class 7 C`).waitFor()
 
       await page.getByRole('button', { name: `Remove ${studentName}`, exact: true }).click()
       const confirm = page.getByRole('dialog', { name: `Remove ${studentName}?` })
@@ -187,11 +203,16 @@ try {
       await page.getByRole('status').filter({ hasText: `Removed ${studentName} from the school.` }).waitFor()
       await page.getByRole('button', { name: `${studentName}, details` }).waitFor({ state: 'detached' })
       await page.locator('.sd-tile').filter({ hasText: 'Students' }).getByText('17', { exact: true }).waitFor()
+      // Class 7 C has no one left, so it leaves the dashboard, and the list shows every class again.
+      await classCount(3)
+      await page.getByRole('group', { name: 'Class' }).getByRole('button', { name: 'Class 7 C', exact: true }).waitFor({ state: 'detached' })
+      assert.equal(await page.getByRole('group', { name: 'Class' }).getByRole('button', { name: 'All classes', exact: true }).getAttribute('aria-pressed'), 'true')
+      assert.equal(await page.locator('.sd-students tbody tr').count(), 17)
       // The removed student is signed out the next time their page talks to the server.
       await studentPage.reload()
       await studentPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
       await newcomer.close()
-      console.log('PASS · the principal adds a student who signs in with their number, then removes them and they are signed out')
+      console.log('PASS · the principal adds a student to a new class, who signs in with their number, then removes them and they are signed out')
 
       await page.getByRole('tab', { name: /^Teachers/ }).click()
       await page.getByRole('button', { name: 'Add teacher', exact: true }).click()
@@ -200,23 +221,38 @@ try {
       await teacherForm.getByLabel('Mobile number').fill(teacherPhone)
       await teacherForm.getByRole('checkbox', { name: 'Social Science' }).check()
       await teacherForm.getByRole('checkbox', { name: 'Class 5 A' }).check()
+      // A class the school does not have yet is added from the picker, and is chosen at once.
+      const addClass = teacherForm.getByRole('button', { name: 'Add class', exact: true })
+      assert.ok(await addClass.isDisabled(), 'A class must be chosen first')
+      await teacherForm.getByRole('combobox', { name: 'Another class', exact: true }).selectOption('11')
+      await teacherForm.getByRole('combobox', { name: 'Section', exact: true }).selectOption('D')
+      await addClass.click()
+      assert.ok(await teacherForm.getByRole('checkbox', { name: 'Class 11 D' }).isChecked())
+      await teacherForm.getByText('Class 11 D is a new class for the school', { exact: false }).waitFor()
       await teacherForm.getByLabel('Class teacher of').selectOption('5-A')
       await teacherForm.getByText('Meena Lakshmi is the class teacher of Class 5 A now. The new teacher takes over.').waitFor()
-      await teacherForm.getByLabel('Class teacher of').selectOption('')
+      await teacherForm.getByLabel('Class teacher of').selectOption('11-D')
       await teacherForm.getByRole('button', { name: 'Add teacher', exact: true }).click()
       await page.getByRole('status').filter({ hasText: `Added ${teacherName}.` }).waitFor()
-      // Social Science in Class 5 A now has a teacher.
-      const class5Row = page.getByRole('table', { name: 'Teachers by class and subject' }).getByRole('row', { name: /^Class 5 A/ })
+      // Social Science in Class 5 A now has a teacher, and Class 11 D joins the school with its class teacher.
+      const grid = page.getByRole('table', { name: 'Teachers by class and subject' })
+      const class5Row = grid.getByRole('row', { name: /^Class 5 A/ })
       await class5Row.getByRole('button', { name: teacherName, exact: true }).waitFor()
       assert.equal(await class5Row.getByText('Not assigned').count(), 0)
+      await grid.getByRole('row', { name: /^Class 11 D/ }).getByText(`Class teacher: ${teacherName}`).waitFor()
+      await classCount(4)
+      await page.locator('.sd-teachers tbody tr').filter({ hasText: teacherName }).getByText('11 D · class teacher').waitFor()
       await page.getByRole('button', { name: `${teacherName}, details` }).click()
       const sheet = page.getByRole('dialog', { name: teacherName })
       await sheet.getByRole('button', { name: 'Remove from school', exact: true }).click()
+      await page.getByRole('dialog', { name: `Remove ${teacherName}?` }).getByText('Class 11 D will need a new class teacher.', { exact: false }).waitFor()
       await page.getByRole('dialog', { name: `Remove ${teacherName}?` }).getByRole('button', { name: 'Remove teacher', exact: true }).click()
       await page.getByRole('status').filter({ hasText: `Removed ${teacherName} from the school.` }).waitFor()
       await page.locator('.sd-teachers tbody tr').filter({ hasText: teacherName }).waitFor({ state: 'detached' })
       assert.equal(await page.locator('.sd-teachers tbody tr').count(), 5)
-      console.log('PASS · the principal adds a teacher to a class and subject, sees them in the class grid, and removes them')
+      await grid.getByRole('row', { name: /^Class 11 D/ }).waitFor({ state: 'detached' })
+      await classCount(3)
+      console.log('PASS · the principal adds a teacher to a class and to a new class, sees them in the class grid, and removes them')
     } finally {
       // Leave the school as it was, even after a failure.
       for (const person of await people()) {
@@ -235,6 +271,12 @@ try {
     await page.getByRole('button', { name: 'Add student', exact: true }).click()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'The add form fits a phone screen')
     await page.getByRole('dialog', { name: 'Add a student' }).getByRole('button', { name: 'Cancel', exact: true }).click()
+    await page.getByRole('tab', { name: /^Teachers/ }).click()
+    await page.getByRole('button', { name: 'Add teacher', exact: true }).click()
+    const phoneForm = page.getByRole('dialog', { name: 'Add a teacher' })
+    await phoneForm.getByRole('button', { name: 'Add class', exact: true }).waitFor()
+    assert.ok(await phoneForm.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth + 1), 'The teacher form, with its class picker, fits a phone screen')
+    await phoneForm.getByRole('button', { name: 'Cancel', exact: true }).click()
     await context.close()
     console.log('PASS · the dashboard and the add form fit a phone screen')
   }

@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import { subjectIds } from '../src/core/school'
-import { colorFor, demoAccounts, schoolClasses, type Account, type Role, type Teacher } from '../src/auth/accounts'
+import {
+  classById, colorFor, compareClasses, demoAccounts, sections, standards, type Account, type Role, type SchoolClass, type Teacher,
+} from '../src/auth/accounts'
 import { RequestError, writeJsonFile } from './store'
 
 // The school's teachers and students. The demonstration school is the starting point, and the principal's
@@ -12,9 +14,10 @@ import { RequestError, writeJsonFile } from './store'
 const fileName = 'people.json'
 /** Enough for a large school, and small enough to keep in memory. */
 const maximumPeople = 3000
-const classIds = schoolClasses.map((item) => item.id) as [string, ...string[]]
 const language = z.enum(['en', 'ta'])
-const classId = z.enum(classIds)
+// Any standard from 1 to 12 with one of the sections, such as 7-B.
+const classId = z.string().max(5).refine((id) => classById(id) !== undefined, 'Choose a class from 1 to 12 and a section from A to H.')
+const allClassCount = standards.length * sections.length
 const tidy = (value: string) => value.trim().replace(/\s+/gu, ' ')
 const name = z.string().max(200).transform(tidy)
   .pipe(z.string().min(2, 'Enter a name of at least two letters.').max(60, 'Names can be up to 60 characters.'))
@@ -27,7 +30,7 @@ const newPersonSchema = z.discriminatedUnion('role', [
   z.object({
     role: z.literal('teacher'), name, nameTa: tamilName.optional(), phone: mobile, language,
     subjects: z.array(z.enum(subjectIds)).min(1, 'Choose at least one subject.').max(subjectIds.length),
-    classIds: z.array(classId).min(1, 'Choose at least one class.').max(classIds.length),
+    classIds: z.array(classId).min(1, 'Choose at least one class.').max(allClassCount),
     classTeacherOf: classId.optional(),
   }).strict(),
   z.object({ role: z.literal('student'), name, nameTa: tamilName.optional(), phone: mobile, language, classId }).strict(),
@@ -116,7 +119,8 @@ export class PeopleStore {
       let person: Account
       if (details.role === 'teacher') {
         // Subjects and classes are kept in timetable and school order.
-        const classes = classIds.filter((id) => details.classIds.includes(id))
+        const classes = [...new Set(details.classIds)].map(classById).filter((item): item is SchoolClass => item !== undefined)
+          .sort(compareClasses).map((item) => item.id)
         if (details.classTeacherOf && !classes.includes(details.classTeacherOf)) throw new RequestError(400, 'A class teacher must also teach that class.')
         person = {
           ...base, role: 'teacher', subjects: subjectIds.filter((id) => details.subjects.includes(id)), classIds: classes,

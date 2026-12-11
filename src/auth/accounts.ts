@@ -49,7 +49,15 @@ export const demoOtp = '123456'
 
 export const demoSchool = { name: 'Kalvi Demo Higher Secondary School', nameTa: 'கல்வி மாதிரி மேல்நிலைப் பள்ளி' }
 
-export const schoolClasses: SchoolClass[] = [
+/** Every standard a school can have, and the sections the principal can choose for each. */
+export const standards = Array.from({ length: 12 }, (_, index) => index + 1)
+export const sections = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+
+/** A class such as 9-A: the standard, then the section. */
+export const classIdOf = (grade: number, section: string) => `${grade}-${section}`
+
+/** The classes the demonstration school starts with. The school's classes are the ones its people are in. */
+export const demoClasses: SchoolClass[] = [
   { id: '5-A', grade: 5, section: 'A' },
   { id: '9-A', grade: 9, section: 'A' },
   { id: '10-B', grade: 10, section: 'B' },
@@ -58,7 +66,7 @@ export const schoolClasses: SchoolClass[] = [
 const palette = ['#126c54', '#3b3f8f', '#8a4b0c', '#9b3a31', '#245f55', '#6b3f8c', '#1f5f8b', '#8c3d62']
 /** The colour behind a person's initials, chosen by their place in the school list. */
 export const colorFor = (index: number) => palette[index % palette.length]
-const allClasses = schoolClasses.map((item) => item.id)
+const allClasses = demoClasses.map((item) => item.id)
 
 type StudentRow = [id: string, name: string, nameTa: string, phone: string, classId: string, language: Language, featured?: boolean]
 
@@ -115,9 +123,30 @@ export const demoAccounts: Account[] = [
   ...students,
 ]
 
-export const classById = (id: string) => schoolClasses.find((item) => item.id === id)
+/** The class an id names, such as 9-A, when it is a standard from 1 to 12 and one of the sections. */
+export function classById(id: string): SchoolClass | undefined {
+  const match = /^([1-9]\d?)-([A-Z])$/.exec(id)
+  const grade = match ? Number(match[1]) : NaN
+  return match && standards.includes(grade) && sections.includes(match[2]) ? { id, grade, section: match[2] } : undefined
+}
+
+export const compareClasses = (a: SchoolClass, b: SchoolClass) => a.grade - b.grade || a.section.localeCompare(b.section)
+
 export const isTeacher = (account: Account): account is Teacher => account.role === 'teacher'
 export const isStudent = (account: Account): account is Student => account.role === 'student'
+
+/** The school's classes: every class a student is in or a teacher teaches, in order. */
+export function classesIn(people: Account[]): SchoolClass[] {
+  const ids = new Set<string>()
+  for (const person of people) {
+    if (person.role === 'student') ids.add(person.classId)
+    if (person.role === 'teacher') {
+      for (const id of person.classIds) ids.add(id)
+      if (person.classTeacherOf) ids.add(person.classTeacherOf)
+    }
+  }
+  return [...ids].map(classById).filter((item): item is SchoolClass => item !== undefined).sort(compareClasses)
+}
 
 /** A teacher or student the principal adds. The server gives them an id and a colour. */
 export type NewPerson =

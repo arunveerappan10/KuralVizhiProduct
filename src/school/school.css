@@ -160,6 +160,9 @@
 .sd-check { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--sd-line); border-radius: 999px; font-size: .86rem; font-weight: 600; cursor: pointer; }
 .sd-check:has(input:checked) { border-color: var(--sd-teal); background: color-mix(in srgb, var(--sd-teal) 9%, var(--sd-paper)); color: var(--sd-teal); }
 .sd-check input { width: 16px; height: 16px; accent-color: var(--sd-teal); }
+.sd-add-class { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; margin-top: 4px; padding-top: 10px; border-top: 1px dashed var(--sd-line); }
+.sd-form .sd-add-class label { flex: 1 1 8.5rem; max-width: 12rem; }
+.sd-add-class .sd-button:disabled { cursor: not-allowed; }
 .sd-form .sd-lead { max-width: 280px; }
 .sd-form-note { display: flex; gap: 8px; align-items: flex-start; margin: 0; color: var(--sd-muted); font-size: .84rem; line-height: 1.5; }
 .sd-form-note svg { flex-shrink: 0; margin-top: 2px; color: var(--sd-teal); }
