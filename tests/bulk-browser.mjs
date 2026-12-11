@@ -42,24 +42,28 @@ try {
       + `Rahul S,,${number(2)},Class 8,English,\r\n`
       + `,,${number(3)},8,,\r\n`
       + `Meera K,,${number(1)},8,,\r\n`
-      + 'Anu P,,9000000201,8,,\r\n'
+      + 'Anu P,,9000000101,8,,\r\n'
       + `Ravi T,,${number(4)},13,,\r\n`
     await dialog.locator('input[type=file]').setInputFiles({ name: 'class8.csv', mimeType: 'text/csv', buffer: Buffer.from(file) })
-    await dialog.getByText('2 ready to add, 4 with a problem.', { exact: false }).waitFor()
+    // Meera is Kavya's sister and shares the family phone. Anu's number is a teacher's.
+    await dialog.getByText('3 ready to add, 3 with a problem.', { exact: false }).waitFor()
     const status = async name => (await dialog.locator('tbody tr').filter({ hasText: name }).locator('.sd-import-status').innerText()).trim()
     assert.equal(await status('Kavya, R'), 'Ready')
     assert.equal(await status(number(3)), 'There is no name.')
-    assert.equal(await status('Meera K'), 'Another row has the same mobile number.')
-    assert.equal(await status('Anu P'), 'This mobile number already belongs to Priya S.')
+    assert.equal(await status('Meera K'), 'Ready')
+    assert.equal(await status('Anu P'), 'This mobile number already belongs to Kavitha Raman.')
     assert.equal(await status('Ravi T'), 'Choose a class from 1 to 10.')
     assert.ok(!(await people()).some(person => person.phone.startsWith(stem)), 'Checking the rows adds no one')
     console.log('PASS · a class list from a CSV file is checked row by row, and nobody is added before the principal confirms')
 
-    await dialog.getByRole('button', { name: 'Add 2 students', exact: true }).click()
-    const sheet = page.getByRole('dialog', { name: '2 students added' })
-    await sheet.getByText('4 rows were not added.', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: 'Add 3 students', exact: true }).click()
+    const sheet = page.getByRole('dialog', { name: '3 students added' })
+    await sheet.getByText('3 rows were not added.', { exact: true }).waitFor()
     const pins = await sheet.locator('.sd-pin-cell').allInnerTexts()
-    assert.equal(pins.length, 2)
+    assert.equal(pins.length, 3)
+    assert.notEqual(pins[0], pins[2], 'The sisters on one number have different PINs')
+    // The test server runs at 127.0.0.1, which phones cannot open, so the sheet says so before anything is printed or sent.
+    await sheet.getByRole('note').filter({ hasText: `Phones cannot open ${base.origin}` }).waitFor()
     assert.ok(pins.every(pin => /^\d{6}$/.test(pin) && pin !== '123456'), pins.join())
     const kavya = sheet.locator('tbody tr').filter({ hasText: 'Kavya, R' })
     const whatsApp = new URL(await kavya.getByRole('link', { name: 'Send Kavya, R their PIN on WhatsApp' }).getAttribute('href'))
@@ -74,7 +78,7 @@ try {
     // On paper only the slips print, each in its person's language.
     await page.emulateMedia({ media: 'print' })
     const slips = page.locator('.print-sheet .sd-slip')
-    assert.equal(await slips.count(), 2)
+    assert.equal(await slips.count(), 3)
     assert.ok(await slips.first().isVisible(), 'The slips print')
     assert.deepEqual(await page.locator('.print-sheet .sd-slip .sd-pin').allInnerTexts(), pins)
     assert.ok(await page.locator('.print-sheet .sd-slip').first().getByText('கைபேசி எண்').isVisible(), 'Kavya’s slip is in Tamil')
@@ -82,13 +86,16 @@ try {
     assert.ok(!(await page.locator('.sd-pins').isVisible()), 'Nor does the sheet on screen')
     await page.emulateMedia({ media: 'screen' })
     await sheet.getByRole('button', { name: 'Done', exact: true }).click()
-    await page.getByRole('status').filter({ hasText: 'Added 2 students from the file.' }).waitFor()
+    await page.getByRole('status').filter({ hasText: 'Added 3 students from the file.' }).waitFor()
     assert.equal(await page.locator('.print-sheet').count(), 0, 'The printed slips go when the sheet closes')
 
     const student = await browser.newContext()
-    await signInWithPin(student, number(1), pins[0])
+    assert.equal((await signInWithPin(student, number(1), pins[0])).name, 'Kavya, R')
     await student.close()
-    const saved = (await people()).find(person => person.phone === number(1))
+    const sister = await browser.newContext()
+    assert.equal((await signInWithPin(sister, number(1), pins[2])).name, 'Meera K', 'On the shared number, Meera’s PIN signs her in')
+    await sister.close()
+    const saved = (await people()).find(person => person.name === 'Kavya, R')
     assert.deepEqual([saved.classId, saved.language, saved.nameTa, saved.parentPhone], ['8', 'ta', 'காவ்யா ரா', number(9)])
     console.log('PASS · the ready rows are added, and each PIN prints on a slip, opens in WhatsApp in the person’s language, and signs them in')
 
@@ -100,7 +107,7 @@ try {
     await confirm.getByRole('button', { name: 'Make new PINs', exact: true }).click()
     const renewed = page.getByRole('dialog', { name: 'New PINs for Class 8' })
     await renewed.getByText('The old PINs no longer work.', { exact: true }).waitFor()
-    assert.equal(await renewed.locator('.sd-pin-cell').count(), 2)
+    assert.equal(await renewed.locator('.sd-pin-cell').count(), 3)
     const fresh = await renewed.locator('tbody tr').filter({ hasText: 'Kavya, R' }).locator('.sd-pin-cell').innerText()
     await renewed.getByRole('button', { name: 'Done', exact: true }).click()
     const old = await context.request.post(api('session'), { data: { phone: number(1), pin: pins[0] }, headers: { origin: base.origin } })

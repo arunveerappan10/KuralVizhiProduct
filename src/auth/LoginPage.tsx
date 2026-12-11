@@ -3,8 +3,9 @@ import {
   ArrowLeft, ArrowRight, AudioLines, Eye, EyeOff, GraduationCap, Languages, LoaderCircle, PlayCircle, Presentation, School, UploadCloud,
 } from 'lucide-react'
 import type { Language } from '../core'
-import { demoPin, demoSchool, describeAccount, formatPhone, initials, roleName, type Account, type Role } from './accounts'
+import { demoPin, describeAccount, formatPhone, initials, roleName, type Account, type Role } from './accounts'
 import { SignInError, type SignInRequest } from './session'
+import { isDemoSchool, schoolName, useSite } from '../site'
 import './auth.css'
 
 /** The sample accounts the server offers for one-click sign-in. */
@@ -51,6 +52,9 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
   const [gone, setGone] = useState<string[]>([])
   const pinField = useRef<HTMLInputElement>(null)
   const samples = useSampleAccounts()
+  const site = useSite()
+  // With demo accounts turned off, or every one given its own PIN, the page offers none.
+  const demoAccounts = samples === null || samples.length > 0
   const featured = (samples ?? []).filter((account) => account.role === role && !gone.includes(account.id))
 
   function chooseRole(next: Role) {
@@ -68,8 +72,15 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
     }
     if (problem.status === 429) {
       const minutes = Math.max(1, Math.ceil((problem.retryAfter ?? 15 * 60) / 60))
+      if (problem.message.startsWith('Too many sign-in tries from this device')) {
+        return t(`Too many sign-in tries from this device. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`,
+          `இந்தச் சாதனத்திலிருந்து பலமுறை உள்நுழைய முயன்றுவிட்டீர்கள். ${minutes} நிமிடம் கழித்து மீண்டும் முயலுங்கள்.`)
+      }
       return t(`Too many wrong PINs for this number. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, or ask the principal for a new PIN.`,
         `இந்த எண்ணுக்குப் பலமுறை தவறான PIN உள்ளிடப்பட்டது. ${minutes} நிமிடம் கழித்து மீண்டும் முயலுங்கள், அல்லது தலைமை ஆசிரியரிடம் புதிய PIN கேளுங்கள்.`)
+    }
+    if (problem.status === 503) {
+      return t('Many people are signing in at once. Try again in a minute.', 'ஒரே நேரத்தில் பலர் உள்நுழைகின்றனர். ஒரு நிமிடம் கழித்து மீண்டும் முயலுங்கள்.')
     }
     if (problem.status === 404 && 'accountId' in request) {
       return t('This demo account is not offered any more. The principal may have removed it or given it its own PIN.',
@@ -136,7 +147,7 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
 
         <section className="auth-card" aria-labelledby="auth-title">
           <h2 id="auth-title">{t('Sign in', 'உள்நுழைக')}</h2>
-          <p className="auth-school">{tamil ? demoSchool.nameTa : demoSchool.name}</p>
+          <p className="auth-school">{schoolName(site, tamil)}</p>
           <div className="auth-roles" role="radiogroup" aria-label={t('I am a', 'நான்')}>
             {roles.map(({ role: option, Icon }) => (
               <button key={option} type="button" role="radio" aria-checked={role === option} onClick={() => chooseRole(option)}>
@@ -159,13 +170,13 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
                 {showPin ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
               </button>
             </div>
-            <p className="auth-hint" id="auth-pin-hint">{t(`The 6-digit PIN from your school. Forgot it? Ask the principal for a new one. Demo accounts use ${demoPin}.`,
-              `உங்கள் பள்ளி தந்த 6 இலக்க PIN. மறந்துவிட்டால், தலைமை ஆசிரியரிடம் புதியது கேளுங்கள். மாதிரிக் கணக்குகளின் PIN ${demoPin}.`)}</p>
+            <p className="auth-hint" id="auth-pin-hint">{t(`The 6-digit PIN from your school. Forgot it? Ask the principal for a new one.${demoAccounts ? ` Demo accounts use ${demoPin}.` : ''}`,
+              `உங்கள் பள்ளி தந்த 6 இலக்க PIN. மறந்துவிட்டால், தலைமை ஆசிரியரிடம் புதியது கேளுங்கள்.${demoAccounts ? ` மாதிரிக் கணக்குகளின் PIN ${demoPin}.` : ''}`)}</p>
             <button className="auth-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="auth-spin" /> : null}{t('Sign in', 'உள்நுழை')}<ArrowRight size={16} /></button>
           </form>
           {error && <p className="auth-error" role="alert">{error}</p>}
 
-          <div className="auth-demo">
+          {demoAccounts && <div className="auth-demo">
             <h3>{t('Or continue with a demo account', 'அல்லது மாதிரிக் கணக்கில் தொடருங்கள்')}</h3>
             {samples === null && <p className="auth-hint" role="status"><LoaderCircle size={14} className="auth-spin" />{t('Loading demo accounts…', 'மாதிரிக் கணக்குகள் ஏற்றப்படுகின்றன…')}</p>}
             <ul>
@@ -180,9 +191,12 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, o
                 </li>
               ))}
             </ul>
-          </div>
-          <p className="auth-note">{t('A fictional demo school. Everyone signs in with a PIN from the principal, so no SMS is needed. The server checks every request against the signed-in role.',
-            'இது ஒரு கற்பனை மாதிரிப் பள்ளி. ஒவ்வொருவரும் தலைமை ஆசிரியர் தந்த PIN மூலம் உள்நுழைகிறார்கள், அதனால் குறுஞ்செய்தி தேவையில்லை. ஒவ்வொரு கோரிக்கையையும் உள்நுழைந்தவரின் பங்கிற்கு ஏற்ப சேவையகம் சரிபார்க்கிறது.')}</p>
+          </div>}
+          <p className="auth-note">{isDemoSchool(site)
+            ? t('A fictional demo school. Everyone signs in with a PIN from the principal, so no SMS is needed. The server checks every request against the signed-in role.',
+              'இது ஒரு கற்பனை மாதிரிப் பள்ளி. ஒவ்வொருவரும் தலைமை ஆசிரியர் தந்த PIN மூலம் உள்நுழைகிறார்கள், அதனால் குறுஞ்செய்தி தேவையில்லை. ஒவ்வொரு கோரிக்கையையும் உள்நுழைந்தவரின் பங்கிற்கு ஏற்ப சேவையகம் சரிபார்க்கிறது.')
+            : t('Everyone signs in with a PIN from the principal, so no SMS is needed. The server checks every request against the signed-in role.',
+              'ஒவ்வொருவரும் தலைமை ஆசிரியர் தந்த PIN மூலம் உள்நுழைகிறார்கள், அதனால் குறுஞ்செய்தி தேவையில்லை. ஒவ்வொரு கோரிக்கையையும் உள்நுழைந்தவரின் பங்கிற்கு ஏற்ப சேவையகம் சரிபார்க்கிறது.')}</p>
         </section>
       </main>
     </div>

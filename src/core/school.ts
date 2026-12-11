@@ -62,3 +62,11 @@ export const isGrade = (value: unknown): value is number =>
 export function gradeName(grade: number, tamil = false): string {
   return tamil ? `${grade}ஆம் வகுப்பு` : `Class ${grade}`
 }
+
+/** What the server says about the school it serves, for the pages and the messages they make. */
+export interface Site {
+  /** The school's name in English and Tamil, from SCHOOL_NAME and SCHOOL_NAME_TA, or the demonstration school's. */
+  school: { name: string; nameTa: string }
+  /** The address people open to sign in, such as https://school.example.org, when PUBLIC_URL is set. */
+  publicUrl: string | null
+}

@@ -11,7 +11,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       COMPOSE_PROJECT_NAME: kuralvizhi-${{ github.run_id }}-${{ github.run_attempt }}
       COMPOSE_DISABLE_ENV_FILE: "true"
@@ -32,14 +32,30 @@ jobs:
           docker compose config --quiet
           docker compose up --build --detach --wait --wait-timeout 180
 
-      - name: Check HTTP health, production assets and lesson publishing on port 3000
-        run: node tests/docker-http-smoke.mjs publish
-
-      - name: Verify that the actual application renders in Chromium
+      - name: Install Chromium for the browser checks
         run: |
           npm install --prefix "$RUNNER_TEMP/browser-tools" --no-save --no-audit --no-fund playwright@1.61.1
           "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
-          PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser-tools/node_modules/playwright" node tests/student-browser.mjs
+
+      # Every browser suite that runs against a server, in the order they run on the development machine. The class
+      # video suite starts its own server from a local build, so it runs there.
+      - name: Run the browser suites against the container
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright
+        run: |
+          for suite in login student school questions teacher voice classroom board-speech tamil insights bulk reports; do
+            echo "::group::$suite"
+            node "tests/$suite-browser.mjs"
+            echo "::endgroup::"
+          done
+
+      - name: Check HTTP health, production assets and lesson publishing on port 3000
+        run: node tests/docker-http-smoke.mjs publish
+
+      - name: Verify that the published lesson renders in Chromium
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser-tools/node_modules/playwright
+        run: node tests/student-browser.mjs
 
       - name: Recreate the container and verify its named volume
         run: |

@@ -107,11 +107,14 @@ test('study records add time, keep the furthest point and the latest questions, 
 async function school(t: TestContext, directory?: string) {
   const folder = directory ?? await mkdtemp(path.join(os.tmpdir(), 'kuralvizhi-school-'))
   if (!directory) t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }))
-  const server: Server = createServer(await createApp(folder, undefined, { videos: false, sampleActivity: false }))
+  const app = await createApp(folder, undefined, { videos: false, sampleActivity: false })
+  const server: Server = createServer(app)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const stop = async () => {
     if (!server.listening) return
+    // As on Ctrl+C, viewing history waiting to be saved is written before the server stops.
+    await app.flush()
     const closed = once(server, 'close')
     server.close()
     server.closeAllConnections()
@@ -227,8 +230,7 @@ test('students report study activity, and teachers and the principal see it in t
   const scienceReport = await (await (await as('teacher-senthil')).call('/school/report')).json() as SchoolReport
   assert.deepEqual(scienceReport.activity, [], 'A science teacher does not see mathematics activity')
 
-  // History is written to disk within a second and survives a restart.
-  await new Promise((resolve) => setTimeout(resolve, 1300))
+  // History is written to disk when the server stops, and survives a restart.
   await stop()
   const again = await school(t, folder)
   const restored = await (await (await again.as('admin-revathi')).call('/school/report')).json() as SchoolReport

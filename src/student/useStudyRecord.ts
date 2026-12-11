@@ -1,6 +1,21 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import { maximumReportMs } from '../core'
 import { reportActivity } from '../schoolApi'
+
+/** Study time on a board lesson stops counting after this long without the student touching, typing, scrolling or listening. */
+export const idleMs = 3 * 60 * 1000
+
+/** When the student last moved, touched, scrolled or pressed a key on the page, for telling study from an idle open tab. */
+export function useLastActivity(): MutableRefObject<number> {
+  const last = useRef(Date.now())
+  useEffect(() => {
+    const mark = () => { last.current = Date.now() }
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const
+    for (const name of events) window.addEventListener(name, mark, { passive: true, capture: true })
+    return () => { for (const name of events) window.removeEventListener(name, mark, { capture: true }) }
+  }, [])
+  return last
+}
 
 /**
  * Tells the school which lessons a student opens, how far they get, how long they study and what they ask,

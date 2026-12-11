@@ -98,7 +98,8 @@ const ids = z.array(z.string().max(64)).min(1).max(100)
 const answerSchema = z.object({
   ids,
   answer: z.string().max(8000).transform((value) => value.trim()).pipe(z.string().min(1, 'Write an answer.').max(4000, 'Answers can be up to 4000 characters.')),
-  // The teacher agrees with KuralVizhi's explanation. Each student then gets the explanation they heard.
+  // The teacher agrees with KuralVizhi's explanation, sent as `answer` exactly as the teacher read it. Only the
+  // students who heard that explanation can be chosen.
   confirm: z.boolean().optional(),
 }).strict()
 const idsSchema = z.object({ ids }).strict()
@@ -184,12 +185,14 @@ export function doubtRoutes(stores: { doubts: DoubtStore; people: PeopleStore; l
     const answeredAt = new Date().toISOString()
     const changed = await stores.doubts.change((all) => {
       answerable(account, all, wanted)
+      // A teacher confirms only what they read, so every student chosen must have heard that same explanation.
+      if (confirm && all.some((doubt) => wanted.has(doubt.id) && doubt.aiAnswer !== answer))
+        throw new RequestError(409, 'Some of these students heard a different explanation. Reload the questions to read each one.')
       // A changed answer is new to the student again.
       const next = all.map((doubt): Doubt => {
         if (!wanted.has(doubt.id)) return doubt
         const { seenAt: _seen, confirmed: _confirmed, ...rest } = doubt
-        if (confirm && doubt.aiAnswer) return { ...rest, status: 'answered', answer: doubt.aiAnswer, confirmed: true, teacherId: account.id, answeredAt }
-        return { ...rest, status: 'answered', answer, teacherId: account.id, answeredAt }
+        return { ...rest, status: 'answered', answer, ...(confirm ? { confirmed: true } : {}), teacherId: account.id, answeredAt }
       })
       return { doubts: next, result: next.filter((doubt) => wanted.has(doubt.id)) }
     })

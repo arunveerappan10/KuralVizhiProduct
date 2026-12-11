@@ -72,7 +72,7 @@ function separator(text: string): string {
 
 /** Splits CSV or pasted spreadsheet text into rows of cells. Quoted cells can hold separators, quotes ("") and line breaks. */
 export function readTable(text: string): TableRow[] {
-  const source = text.replace(/^﻿/u, '')
+  const source = text.replace(/^\u{FEFF}/u, '')
   const mark = separator(source)
   const rows: TableRow[] = []
   let cells: string[] = []

@@ -1,5 +1,5 @@
 @import '@fontsource-variable/dm-sans/wght.css';
-@import 'tailwindcss';
+@import './reset.css';
 :root {
   --ink: #192e2b;
   --muted: #586760;
@@ -193,16 +193,6 @@ svg.lucide {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.local-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid #d9e3d5;
-  color: #48725d;
-  background: #edf3e8;
-  border-radius: 9px;
 }
 .local-info strong,
 .local-info small {
@@ -438,7 +428,6 @@ svg.lucide {
   border-radius: 6px;
   margin: 0 5px 6px 0;
 }
-.capability,
 .guide > div {
   display: flex;
   align-items: flex-start;
@@ -446,31 +435,13 @@ svg.lucide {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
-.capability:first-child {
-  padding-top: 0;
-}
-.capability:last-child,
 .guide > div:last-of-type {
   border-bottom: 0;
 }
-.capability svg,
 .guide > div > svg {
   color: var(--teal);
   width: 21px;
   margin-top: 2px;
-}
-.capability b {
-  margin-left: auto;
-  font-size: 0.67rem;
-  font-weight: 600;
-  border-radius: 5px;
-  padding: 3px 6px;
-  background: #eee8df;
-  color: #714827;
-}
-.capability b.ready {
-  background: #e3f0df;
-  color: #305f39;
 }
 .dialog-primary {
   background: var(--teal);

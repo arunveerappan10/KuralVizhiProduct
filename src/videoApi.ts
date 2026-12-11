@@ -27,7 +27,6 @@ export async function listVideos(): Promise<VideoLesson[]> {
   return response.json()
 }
 
-export const getVideo = (id: string) => request<VideoLesson>('/api/videos/' + encodeURIComponent(id))
 export const updateVideo = (id: string, changes: { title?: string; subjectId?: SubjectId; grade?: number; published?: boolean }) =>
   request<VideoLesson>('/api/videos/' + encodeURIComponent(id), json('PATCH', changes))
 export const deleteVideo = (id: string) => request<void>('/api/videos/' + encodeURIComponent(id), { method: 'DELETE' })

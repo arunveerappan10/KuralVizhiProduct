@@ -1,7 +1,7 @@
 import express from 'express'
 import { z } from 'zod'
 import {
-  boardOutline, parentReport, questionMap, reportedQuestions, sessionTime, timeSaved, videoOutline,
+  boardOutline, parentReport, questionMap, reportedQuestions, sessionTime, timeSaved, videoOutline, weekStart,
   type LessonActivity, type LessonSummary, type ParentReportSet, type PartOutline, type QuestionMap,
 } from '../src/core'
 import { canAnswer, canView, subjectOf } from '../src/auth/access'
@@ -11,7 +11,7 @@ import type { DoubtStore } from './doubts'
 import type { PeopleStore } from './people'
 import type { SignInLimits } from './pins'
 import { identifier } from './schema'
-import { signedIn, signedInAs } from './session'
+import { signedIn, signedInAs, type Sessions } from './session'
 import { RequestError, type LessonStore } from './store'
 import type { VideoStore } from './video/store'
 
@@ -45,6 +45,7 @@ export function lessonSummaries(stores: { lessons: LessonStore; videos: VideoSto
 /** Viewing reports from students, the class report for the principal and teachers, and the school's people. */
 export function schoolRoutes(stores: {
   lessons: LessonStore; videos: VideoStore | null; activity: ActivityStore; people: PeopleStore; doubts: DoubtStore; limits: SignInLimits
+  sessions: Sessions
 }) {
   const router = express.Router()
   const summaries = () => lessonSummaries(stores)
@@ -80,8 +81,10 @@ export function schoolRoutes(stores: {
     if (account.role === 'student') throw new RequestError(403, 'Class reports are for teachers and the principal.')
     const lessons = summaries().filter((lesson) => canView(account, lesson))
     const byId = new Map(lessons.map((lesson) => [lesson.id, lesson]))
-    // History of students who have left the school is not reported.
-    const students = new Map(stores.people.list().filter(isStudent).map((student): [string, Student] => [student.id, student]))
+    // History of students who have left the school is not reported, and a teacher sees only their own classes.
+    const students = new Map(stores.people.list().filter(isStudent)
+      .filter((student) => account.role === 'admin' || account.classIds.includes(student.classId))
+      .map((student): [string, Student] => [student.id, student]))
     const activity = stores.activity.list().filter((record) => byId.has(record.lessonId) && students.has(record.studentId))
     // A teacher's time is saved on questions they would answer: their subjects, from students in their classes.
     const theirs = (subjectId: LessonSummary['subjectId'], classId: string) => account.role === 'admin' || (subjectId !== undefined && canAnswer(account, { subjectId, classId }))
@@ -162,7 +165,7 @@ export function schoolRoutes(stores: {
     const classTeacher = people.filter(isTeacher).find((teacher) => teacher.classTeacherOf === classId)
     const now = new Date()
     const set: ParentReportSet = {
-      generatedAt: now.toISOString(), since: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(), classId,
+      generatedAt: now.toISOString(), since: new Date(weekStart(now)).toISOString(), classId,
       ...(classTeacher ? { classTeacher: { name: classTeacher.name, nameTa: classTeacher.nameTa } } : {}),
       lessons,
       reports: students.filter((student) => studentGrade(student) === item.grade).map((student) => parentReport({
@@ -181,11 +184,13 @@ export function schoolRoutes(stores: {
     response.status(201).json({ person: listed(person), pin })
   })
 
-  // A new PIN for someone who forgot theirs, or whose PIN others know. They are signed out everywhere.
+  // A new PIN for someone who forgot theirs, or whose PIN others know. They are signed out everywhere. The principal
+  // can give themselves their own PIN too; they stay signed in here, and are no longer a one-click demo account.
   router.post('/school/people/:id/pin', async (request, response) => {
-    signedInAs(response, 'admin')
+    const account = signedInAs(response, 'admin')
     const { person, pin } = await stores.people.resetPin(request.params.id)
     stores.limits.clear(person.phone)
+    if (person.id === account.id) stores.sessions.issue(request, response, person)
     response.json({ person: listed(person), pin })
   })
 

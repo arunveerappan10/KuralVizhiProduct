@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Check, Copy, FileText, Info, LoaderCircle, MessageCircle, Printer, RefreshCw, Square, Volume2 } from 'lucide-react'
 import { textLanguage, type Language, type ParentReport, type ParentReportSet } from '../core'
@@ -9,6 +9,7 @@ import { demoTitle, partName } from '../student/tamilDemo'
 import { useLessonVoice } from '../student/useLessonVoice'
 import { copyText, whatsAppLink } from './pinShare'
 import { reportMessage, type Sender } from './reportText'
+import { useSite } from '../site'
 import './school.css'
 import './reports.css'
 
@@ -61,6 +62,7 @@ export default function ParentReports({ account }: { account: Teacher | Principa
   const [handCopy, setHandCopy] = useState('')
   const [printOnly, setPrintOnly] = useState<string | null>(null)
   const voice = useLessonVoice(language)
+  const site = useSite()
   const sender: Sender = { name: account.name, nameTa: account.nameTa, role: principal ? 'admin' : 'teacher' }
 
   // The principal chooses among the classes that have students.
@@ -73,17 +75,23 @@ export default function ParentReports({ account }: { account: Teacher | Principa
     }).catch((problem) => setError(problemText(problem, t('The school list could not be loaded.', 'பள்ளிப் பட்டியலை ஏற்ற முடியவில்லை.'), tamil)))
   }, [])
 
+  // Only the latest request's answer is shown, so switching class quickly never shows another class's reports.
+  const latest = useRef(0)
   function load(id = classId) {
     if (!id) return
+    const request = ++latest.current
     setLoading(true)
     setError('')
     voice.stopVoice()
     parentReports(id)
-      .then((next) => setSet(next))
-      .catch((problem) => setError(problemText(problem, t('The reports could not be loaded.', 'அறிக்கைகளை ஏற்ற முடியவில்லை.'), tamil)))
-      .finally(() => setLoading(false))
+      .then((next) => { if (request === latest.current) setSet(next) })
+      .catch((problem) => { if (request === latest.current) setError(problemText(problem, t('The reports could not be loaded.', 'அறிக்கைகளை ஏற்ற முடியவில்லை.'), tamil)) })
+      .finally(() => { if (request === latest.current) setLoading(false) })
   }
-  useEffect(() => load(classId), [classId])
+  useEffect(() => {
+    setSet(null)
+    load(classId)
+  }, [classId])
   useEffect(() => { if (voice.voiceState === 'idle') setPlaying(null) }, [voice.voiceState])
   // One report printed on its own: the printed sheet narrows to it, the browser prints, and the sheet widens again.
   useEffect(() => {
@@ -103,7 +111,7 @@ export default function ParentReports({ account }: { account: Teacher | Principa
   }
 
   const languageOf = (report: ParentReport) => chosen[report.student.id] ?? report.student.language
-  const messageOf = (report: ParentReport) => (set ? reportMessage(report, set, languageOf(report), sender) : '')
+  const messageOf = (report: ParentReport) => (set ? reportMessage(report, set, languageOf(report), sender, site.school) : '')
   const nameOf = (report: ParentReport) => (tamil ? report.student.nameTa : report.student.name)
   /** What a report quotes, which may be in the other language: the student's questions, lesson titles and the hardest part. */
   const phrasesOf = (report: ParentReport) => {

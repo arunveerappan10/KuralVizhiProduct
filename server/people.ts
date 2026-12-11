@@ -1,20 +1,24 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, rename } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
 import { subjectIds } from '../src/core/school'
 import {
-  allClasses, classById, colorFor, compareClasses, currentClassId, demoAccounts, demoPin, type Account, type SchoolClass, type Teacher,
+  allClasses, classById, colorFor, compareClasses, currentClassId, demoAccounts, demoPin, type Account, type Role, type SchoolClass, type Teacher,
 } from '../src/auth/accounts'
-import { newPin, pinMatches, pinRecord, pinRecordSchema, type PinRecord } from './pins'
+import { newPin, pinMatches, pinRecord, pinRecordSchema, samePin, type PinRecord } from './pins'
 import { RequestError, writeJsonFile } from './store'
 
 // The school's teachers and students. The demonstration school is the starting point, and the principal's
 // changes are saved in people.json in the data directory, with a hash of each sign-in PIN the principal has given.
 // The people of the demonstration school, and anyone added before PINs existed, sign in with the demo PIN 123456
-// until the principal gives them their own.
+// until the principal gives them their own, while demo accounts are on.
 
 const fileName = 'people.json'
+/** The school list as it was before the latest change, used when people.json is damaged. */
+export const backupName = 'people.json.bak'
+/** Brothers and sisters can share a family phone. Up to this many students can have one mobile number. */
+export const maximumSharing = 4
 /** Enough for a large school, and small enough to keep in memory. */
 const maximumPeople = 3000
 const language = z.enum(['en', 'ta'])
@@ -67,7 +71,22 @@ const fileSchema = z.object({
     z.object({ ...stored, role: z.literal('student'), classId: savedClass, parentPhone: z.string().regex(/^\d{10}$/u).optional() }),
   ])).max(maximumPeople),
   pins: z.record(z.string(), pinRecordSchema).optional(),
+  /** When each person last signed out. Sessions they began before then have ended. */
+  signedOut: z.record(z.string(), z.iso.datetime()).optional(),
 })
+type SavedList = z.infer<typeof fileSchema>
+
+/** The school list in a file, or why it cannot be used. */
+async function readList(file: string): Promise<{ list: SavedList } | { problem: string; missing: boolean }> {
+  let saved: unknown
+  try {
+    saved = JSON.parse(await readFile(file, 'utf8'))
+  } catch (error) {
+    return { problem: error instanceof Error ? error.message : 'It could not be read.', missing: (error as NodeJS.ErrnoException).code === 'ENOENT' }
+  }
+  const result = fileSchema.safeParse(saved)
+  return result.success ? { list: result.data } : { problem: result.error.issues[0].message, missing: false }
+}
 
 /** A teacher or student with the sign-in PIN they were just given. Only the principal sees it, once. */
 export interface IssuedPin { person: Account; pin: string }
@@ -110,22 +129,35 @@ function parse(input: unknown): PersonDetails {
 export class PeopleStore {
   private pending: Promise<unknown> = Promise.resolve()
 
-  private constructor(private readonly directory: string, private people: Account[], private pins = new Map<string, PinRecord>()) {}
+  private constructor(
+    private readonly directory: string,
+    private people: Account[],
+    private pins = new Map<string, PinRecord>(),
+    private signedOut = new Map<string, string>(),
+  ) {}
 
-  /** The saved school list, or the demonstration school when nothing has been changed yet. */
+  /**
+   * The saved school list, or the demonstration school when nothing has been changed yet. When people.json is
+   * damaged, the list from before the latest change is used, and the damaged file is kept for inspection.
+   */
   static async open(directory: string): Promise<PeopleStore> {
-    let saved: unknown
-    try {
-      saved = JSON.parse(await readFile(path.join(directory, fileName), 'utf8'))
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new PeopleStore(directory, structuredClone(demoAccounts))
-      throw new Error(`The school list in ${fileName} could not be read. ${error instanceof Error ? error.message : ''}`)
-    }
-    const result = fileSchema.safeParse(saved)
-    if (!result.success) throw new Error(`The school list in ${fileName} is not valid: ${result.error.issues[0].message}`)
-    const { people, pins = {} } = result.data
-    const ids = new Set(people.map((person) => person.id))
-    return new PeopleStore(directory, people, new Map(Object.entries(pins).filter(([id]) => ids.has(id))))
+    const file = path.join(directory, fileName)
+    const saved = await readList(file)
+    if ('list' in saved) return PeopleStore.from(directory, saved.list)
+    if (saved.missing) return new PeopleStore(directory, structuredClone(demoAccounts))
+    const backup = await readList(path.join(directory, backupName))
+    if (!('list' in backup)) throw new Error(`The school list in ${fileName} is not valid: ${saved.problem}`)
+    const aside = path.join(directory, 'people.damaged-' + Date.now() + '.json')
+    const moved = await rename(file, aside).then(() => true, () => false)
+    console.error(`The school list in ${fileName} is not valid (${saved.problem}). The copy from before the latest change, ${backupName}, is used instead.`
+      + (moved ? ` The damaged file was moved to ${aside}.` : ''))
+    return PeopleStore.from(directory, backup.list)
+  }
+
+  private static from(directory: string, list: SavedList): PeopleStore {
+    const ids = new Set(list.people.map((person) => person.id))
+    const known = <T>(entries: Record<string, T> = {}) => new Map(Object.entries(entries).filter(([id]) => ids.has(id)))
+    return new PeopleStore(directory, list.people, known(list.pins), known(list.signedOut))
   }
 
   list(): Account[] {
@@ -141,16 +173,39 @@ export class PeopleStore {
     return this.pins.get(id)?.issuedAt
   }
 
-  /** The person with this mobile number, when the PIN is theirs. */
-  async signIn(phone: string, pin: string): Promise<Account | undefined> {
-    const person = this.people.find((item) => item.phone === phone)
-    const record = person ? this.pins.get(person.id) : undefined
+  /** Sessions this person began before this time have ended: when they got their latest PIN, or last signed out. */
+  sessionsFrom(id: string): string | undefined {
+    const pin = this.pins.get(id)?.issuedAt
+    const out = this.signedOut.get(id)
+    return pin && out ? (pin > out ? pin : out) : pin ?? out
+  }
+
+  /**
+   * The person with this mobile number whose PIN it is. Brothers and sisters can share a number, and their PINs
+   * differ, so the PIN says which of them is signing in. Someone without a PIN of their own signs in with the demo
+   * PIN, while demo accounts are on.
+   */
+  async signIn(phone: string, pin: string, demoAccounts = true): Promise<Account | undefined> {
+    const holders = this.people.filter((item) => item.phone === phone)
+    let found: { person: Account; record: PinRecord | undefined } | undefined
     // The PIN is hashed even for an unknown number, so the answer takes as long whether or not the number is registered.
-    const matches = await pinMatches(pin, record)
-    if (!person || !(record ? matches : pin === demoPin)) return undefined
+    for (const person of holders.length ? holders : [undefined]) {
+      const record = person ? this.pins.get(person.id) : undefined
+      const matches = await pinMatches(pin, record)
+      if (person && !found && (record ? matches : demoAccounts && pin === demoPin)) found = { person, record }
+    }
+    if (!found) return undefined
     // The person may have been removed, or given a new PIN, while the PIN was checked.
-    const current = this.find(person.id)
-    return current && this.pins.get(person.id) === record ? current : undefined
+    const current = this.find(found.person.id)
+    return current && this.pins.get(found.person.id) === found.record ? current : undefined
+  }
+
+  /** Ends the sessions this person began until now, on every device. */
+  signOut(id: string): Promise<void> {
+    return this.serialize(async () => {
+      if (!this.find(id)) return
+      await this.save(this.people, this.pins, new Map(this.signedOut).set(id, new Date().toISOString()))
+    })
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -159,21 +214,35 @@ export class PeopleStore {
     return work
   }
 
-  private async save(people: Account[], pins = this.pins) {
-    await writeJsonFile(this.directory, fileName, { version: 1, people, pins: Object.fromEntries(pins) })
+  private async save(people: Account[], pins = this.pins, signedOut = this.signedOut) {
+    const ids = new Set(people.map((person) => person.id))
+    const kept = new Map([...signedOut].filter(([id]) => ids.has(id)))
+    await writeJsonFile(this.directory, fileName, {
+      version: 1, people, pins: Object.fromEntries(pins), ...(kept.size ? { signedOut: Object.fromEntries(kept) } : {}),
+    }, { backup: backupName })
     this.people = people
     this.pins = pins
+    this.signedOut = kept
   }
 
-  /** The PINs with a new one for this person, and the PIN, which is returned only this once. */
-  private async withNewPin(id: string): Promise<{ pins: Map<string, PinRecord>; pin: string }> {
-    const pin = newPin()
-    return { pins: new Map(this.pins).set(id, await pinRecord(pin)), pin }
+  /**
+   * Why this number cannot be a new or changed person's, if it cannot. Brothers and sisters can share a family
+   * phone, so up to four students can have one number. A teacher's or the principal's number is theirs alone.
+   * `rows` are the roles of rows earlier in the same file that have the number.
+   */
+  private phoneProblem(phone: string, role: Role, except?: string, rows: Role[] = []): string | undefined {
+    const holders = this.people.filter((person) => person.phone === phone && person.id !== except)
+    const roles = [...holders.map((person) => person.role), ...rows]
+    if (!roles.length) return undefined
+    if (role !== 'student' || roles.some((other) => other !== 'student'))
+      return holders.length ? `This mobile number already belongs to ${holders[0].name}.` : 'Another row has the same mobile number.'
+    if (roles.length >= maximumSharing) return `${maximumSharing} students already share this mobile number.`
+    return undefined
   }
 
-  private checkPhone(phone: string, except?: string) {
-    const owner = this.people.find((person) => person.phone === phone && person.id !== except)
-    if (owner) throw new RequestError(409, `This mobile number already belongs to ${owner.name}.`)
+  private checkPhone(phone: string, role: Role, except?: string) {
+    const problem = this.phoneProblem(phone, role, except)
+    if (problem) throw new RequestError(409, problem)
   }
 
   /** The school list with the person in place. A new class teacher takes over the class from the previous one. */
@@ -185,15 +254,29 @@ export class PeopleStore {
     return place < 0 ? [...others, person] : [...others.slice(0, place), person, ...others.slice(place)]
   }
 
-  /** New PINs for these people, hashed side by side, and the PINs, which are returned only this once. */
-  private async withNewPins(people: Account[]): Promise<{ pins: Map<string, PinRecord>; issued: IssuedPin[] }> {
-    const made = await Promise.all(people.map(async (person) => {
-      const pin = newPin()
-      return { person, pin, record: await pinRecord(pin) }
-    }))
+  /**
+   * New PINs for these people, hashed side by side, and the PINs, which are returned only this once. `everyone` is
+   * the school list as it will be. People who share a number always get different PINs, so the PIN says who is signing in.
+   */
+  private async withNewPins(people: Account[], everyone = this.people): Promise<{ pins: Map<string, PinRecord>; issued: IssuedPin[] }> {
+    const renewed = new Set(people.map((person) => person.id))
+    const chosen = new Map<string, string>()
+    for (const person of people) {
+      const sharers = everyone.filter((other) => other.phone === person.phone && other.id !== person.id)
+      const kept = sharers.filter((other) => !renewed.has(other.id)).map((other) => this.pins.get(other.id))
+        .filter((record): record is PinRecord => record !== undefined)
+      for (;;) {
+        const pin = newPin()
+        if (sharers.some((other) => chosen.get(other.id) === pin)) continue
+        if (kept.length && (await Promise.all(kept.map((record) => samePin(pin, record)))).some(Boolean)) continue
+        chosen.set(person.id, pin)
+        break
+      }
+    }
+    const records = await Promise.all(people.map((person) => pinRecord(chosen.get(person.id)!)))
     const pins = new Map(this.pins)
-    for (const { person, record } of made) pins.set(person.id, record)
-    return { pins, issued: made.map(({ person, pin }) => ({ person, pin })) }
+    people.forEach((person, index) => pins.set(person.id, records[index]))
+    return { pins, issued: people.map((person) => ({ person, pin: chosen.get(person.id)! })) }
   }
 
   /**
@@ -205,16 +288,15 @@ export class PeopleStore {
     return this.serialize(async () => {
       const problems: ImportProblem[] = []
       const accepted: Account[] = []
-      const phones = new Set<string>()
+      const phones = new Map<string, Role[]>()
       const leads = new Set<string>()
       inputs.forEach((input, row) => {
         const result = newPersonSchema.safeParse(input)
         const problem = (message: string) => problems.push({ row, message })
         if (!result.success) return problem(result.error.issues[0].message)
         const details = result.data
-        const owner = this.people.find((person) => person.phone === details.phone)
-        if (owner) return problem(`This mobile number already belongs to ${owner.name}.`)
-        if (phones.has(details.phone)) return problem('Another row has the same mobile number.')
+        const taken = this.phoneProblem(details.phone, details.role, undefined, phones.get(details.phone))
+        if (taken) return problem(taken)
         const lead = details.role === 'teacher' ? details.classTeacherOf : undefined
         if (lead && leads.has(lead)) return problem('Another row makes someone class teacher of the same class.')
         if (this.people.length + accepted.length >= maximumPeople) return problem('The school list is full. Remove someone to add another person.')
@@ -225,12 +307,13 @@ export class PeopleStore {
         } catch (error) {
           return problem(error instanceof Error ? error.message : 'This row could not be added.')
         }
-        phones.add(details.phone)
+        phones.set(details.phone, [...(phones.get(details.phone) ?? []), details.role])
         if (lead) leads.add(lead)
       })
       if (check || !accepted.length) return { added: [], problems }
-      const { pins, issued } = await this.withNewPins(accepted)
-      await this.save(accepted.reduce((people, person) => this.withPerson(person, people), this.people), pins)
+      const people = accepted.reduce((list, person) => this.withPerson(person, list), this.people)
+      const { pins, issued } = await this.withNewPins(accepted, people)
+      await this.save(people, pins)
       return { added: issued, problems }
     })
   }
@@ -260,11 +343,12 @@ export class PeopleStore {
     }
     return this.serialize(async () => {
       if (this.people.length >= maximumPeople) throw new RequestError(409, 'The school list is full. Remove someone to add another person.')
-      this.checkPhone(details.phone)
+      this.checkPhone(details.phone, details.role)
       const person = personFrom(details, { id: details.role + '-' + randomUUID().replace(/-/gu, '').slice(0, 10), color: colorFor(this.people.length) })
-      const { pins, pin } = await this.withNewPin(person.id)
-      await this.save(this.withPerson(person), pins)
-      return { person, pin }
+      const people = this.withPerson(person)
+      const { pins, issued } = await this.withNewPins([person], people)
+      await this.save(people, pins)
+      return issued[0]
     })
   }
 
@@ -284,7 +368,11 @@ export class PeopleStore {
       if (!current) throw new RequestError(404, 'This person is not on the school list.')
       if (current.role === 'admin') throw new RequestError(403, 'The principal’s account cannot be changed here.')
       if (current.role !== details.role) throw new RequestError(400, `A ${current.role} cannot become a ${details.role}. Remove them and add them again.`)
-      this.checkPhone(details.phone, id)
+      this.checkPhone(details.phone, details.role, id)
+      // Two people on one number who both use the demo PIN could not tell the server which of them is signing in.
+      if (details.phone !== current.phone && !this.pins.has(id)
+        && this.people.some((other) => other.phone === details.phone && other.id !== id && !this.pins.has(other.id)))
+        throw new RequestError(409, 'Someone with this number also signs in with the demo PIN. Give one of them their own PIN first.')
       const person = personFrom(details, { id, color: current.color, ...(current.featured === undefined ? {} : { featured: current.featured }) })
       await this.save(this.withPerson(person))
       return person
@@ -292,17 +380,17 @@ export class PeopleStore {
   }
 
   /**
-   * Gives a teacher or student a new PIN, for example when they forget theirs. The old PIN, or the demo PIN, stops
-   * working, and the sessions they began before it end.
+   * Gives a person a new PIN, for example when they forget theirs. The old PIN, or the demo PIN, stops working, and
+   * the sessions they began before it end. The principal can give themselves their own PIN too: they are then no
+   * longer a one-click demo account, and the demo PIN stops working for them.
    */
   resetPin(id: string): Promise<IssuedPin> {
     return this.serialize(async () => {
       const person = this.find(id)
       if (!person) throw new RequestError(404, 'This person is not on the school list.')
-      if (person.role === 'admin') throw new RequestError(403, 'The principal’s PIN cannot be changed here.')
-      const { pins, pin } = await this.withNewPin(id)
+      const { pins, issued } = await this.withNewPins([person])
       await this.save(this.people, pins)
-      return { person, pin }
+      return issued[0]
     })
   }
 

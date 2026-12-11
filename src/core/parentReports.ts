@@ -1,12 +1,10 @@
-import { completion, weekTime, type LessonActivity, type LessonSummary } from './activity.ts'
+import { completion, weekStart, weekTime, type LessonActivity, type LessonSummary } from './activity.ts'
 import type { Doubt } from './doubts.ts'
 import { questionMap, type PartOutline, type QuestionPart } from './insights.ts'
 import type { Language } from './models'
 
-// The weekly report for each student's family: what the student studied, asked and found hard in the seven days
-// before the report. The class teacher or the principal sends it on WhatsApp, prints it, or plays it aloud.
-
-const week = 7 * 24 * 60 * 60 * 1000
+// The weekly report for each student's family: what the student studied, asked and found hard in the seven days in
+// India up to the report, today included. The class teacher or the principal sends it on WhatsApp, prints it, or plays it aloud.
 
 /** One family's weekly report. Lessons are named by id; the report set lists them. */
 export interface ParentReport {
@@ -34,7 +32,7 @@ export interface ParentReport {
 /** The reports for one class, with the lessons they name and who sends them. */
 export interface ParentReportSet {
   generatedAt: string
-  /** The start of the week reported. */
+  /** The start of the week reported: midnight in India, six days before the report. */
   since: string
   classId: string
   /** The class teacher, who usually sends the reports. */
@@ -54,7 +52,7 @@ export function parentReport(input: {
   now?: Date
 }): ParentReport {
   const { student, lessons, outlines, teacherNames, now = new Date() } = input
-  const since = now.getTime() - week
+  const since = weekStart(now)
   const inWeek = (iso: string | undefined) => iso !== undefined && Date.parse(iso) >= since
   const offered = new Map(lessons.map((lesson) => [lesson.id, lesson]))
   const records = input.records.filter((record) => record.studentId === student.id && offered.has(record.lessonId))

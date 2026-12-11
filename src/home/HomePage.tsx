@@ -5,8 +5,9 @@ import {
 } from 'lucide-react'
 import { ChalkDiagram } from '../components/Artwork'
 import type { Language } from '../core'
-import { demoSchool, homeRoute, roleName, type Account, type Role } from '../auth/accounts'
+import { homeRoute, roleName, type Account, type Role } from '../auth/accounts'
 import { useLessonVoice } from '../student/useLessonVoice'
+import { isDemoSchool, schoolName, useSite } from '../site'
 import './home.css'
 
 /** The public front page: what KuralVizhi does, who it helps, and the way in for each role. */
@@ -18,6 +19,7 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
 }) {
   const tamil = language === 'ta'
   const t = (en: string, ta: string) => (tamil ? ta : en)
+  const site = useSite()
   const voice = useLessonVoice(language)
   const speaking = voice.voiceState === 'speaking'
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -308,9 +310,14 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
 
         <section className="home-cta" aria-labelledby="home-cta-title">
           <div>
-            <h2 id="home-cta-title">{t('Explore the demo school', 'மாதிரிப் பள்ளியைப் பாருங்கள்')}</h2>
-            <p>{t(`${demoSchool.name} is fictional. Sign in as its principal, a teacher or a student. Its demo accounts use the PIN 123456.`,
-              `${demoSchool.nameTa} ஒரு கற்பனைப் பள்ளி. அதன் தலைமை ஆசிரியராகவோ, ஆசிரியராகவோ, மாணவராகவோ உள்நுழையுங்கள். அதன் மாதிரிக் கணக்குகளின் PIN 123456.`)}</p>
+            {isDemoSchool(site) ? <>
+              <h2 id="home-cta-title">{t('Explore the demo school', 'மாதிரிப் பள்ளியைப் பாருங்கள்')}</h2>
+              <p>{t(`${site.school.name} is fictional. Sign in as its principal, a teacher or a student. Its demo accounts use the PIN 123456.`,
+                `${site.school.nameTa} ஒரு கற்பனைப் பள்ளி. அதன் தலைமை ஆசிரியராகவோ, ஆசிரியராகவோ, மாணவராகவோ உள்நுழையுங்கள். அதன் மாதிரிக் கணக்குகளின் PIN 123456.`)}</p>
+            </> : <>
+              <h2 id="home-cta-title">{schoolName(site, tamil)}</h2>
+              <p>{t('Sign in with your mobile number and the PIN your principal gave you.', 'உங்கள் கைபேசி எண்ணையும் தலைமை ஆசிரியர் தந்த PIN-ஐயும் கொண்டு உள்நுழையுங்கள்.')}</p>
+            </>}
           </div>
           <button type="button" className="home-primary" onClick={enter}>{signInLabel}<ArrowRight size={17} /></button>
         </section>

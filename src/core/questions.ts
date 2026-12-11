@@ -89,7 +89,7 @@ export function askQuestion(lesson: Lesson, question: StudentQuestion): Evidence
 
   const words = terms(query)
   // Preserve operand order when the learner types a symbolic expression.
-  const expressionPattern = /(?:\d+(?:\.\d+)?[a-z]?|\b[a-z]\b)(?:\s*[=+−*/×÷^\-]\s*(?:\d+(?:\.\d+)?[a-z]?|\b[a-z]\b))+/giu
+  const expressionPattern = /(?:\d+(?:\.\d+)?[a-z]?|\b[a-z]\b)(?:\s*[=+−*/×÷^-]\s*(?:\d+(?:\.\d+)?[a-z]?|\b[a-z]\b))+/giu
   const expressions = (question.text.match(expressionPattern) ?? []).map(normalize)
   const conceptsBySegment = new Map<string, string[]>()
   for (const concept of lesson.concepts) {

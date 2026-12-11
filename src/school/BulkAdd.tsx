@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Check, CheckCircle2, Copy, Download, FileUp, Info, KeyRound, LoaderCircle, MessageCircle, Printer, UserPlus } from 'lucide-react'
 import { subjectName } from '../core'
-import { classById, classLabel, demoSchool, describeAccount, formatPhone, type Account, type Student } from '../auth/accounts'
+import { classById, classLabel, describeAccount, formatPhone, type Account, type Student } from '../auth/accounts'
 import { importPeople, newClassPins, type IssuedPin } from '../schoolApi'
 import { localMessage, problemText, useWords } from '../i18n'
 import { peopleFromTable, readTable, templateCsv, type ReadRow } from './csv'
 import { copyText, pinMessage, signInAddress, whatsAppLink } from './pinShare'
 import { Sheet } from './Sheet'
+import { onlyThisComputer, siteAddress, useSite } from '../site'
 
 // Adding a class at a time: the principal reads a class list from a file, checks every row, adds the people, and
 // gives each one their PIN on a printed sheet of slips or in WhatsApp. PINs are shown only in that sheet, once.
@@ -17,19 +18,36 @@ const maximumRows = 500
 
 /** One person's sign-in slip, in their own language. */
 export function SignInSlip({ person, pin }: IssuedPin) {
+  const site = useSite()
   const slipTamil = person.language === 'ta'
   const slip = (en: string, ta: string) => (slipTamil ? ta : en)
   return (
     <section className="sd-slip" aria-label={slip('Sign-in slip', 'உள்நுழைவுச் சீட்டு')} lang={person.language}>
-      <p className="sd-slip-school">{slip(demoSchool.name, demoSchool.nameTa)}</p>
+      <p className="sd-slip-school">{slip(site.school.name, site.school.nameTa)}</p>
       <p className="sd-slip-name"><strong>{slip(person.name, person.nameTa)}</strong>{describeAccount(person, slipTamil)}</p>
       <dl>
         <div><dt>{slip('Mobile number', 'கைபேசி எண்')}</dt><dd>+91 {formatPhone(person.phone)}</dd></div>
         <div><dt>PIN</dt><dd className="sd-pin">{pin}</dd></div>
-        <div><dt>{slip('Sign in at', 'உள்நுழையும் முகவரி')}</dt><dd>{signInAddress(person)}</dd></div>
+        <div><dt>{slip('Sign in at', 'உள்நுழையும் முகவரி')}</dt><dd>{signInAddress(person, site)}</dd></div>
       </dl>
       <p className="sd-slip-foot">{slip('Keep this PIN private. If it is forgotten, ask the principal for a new one.', 'இந்த PIN-ஐ யாரிடமும் பகிர வேண்டாம். மறந்துவிட்டால், தலைமை ஆசிரியரிடம் புதிய PIN கேளுங்கள்.')}</p>
     </section>
+  )
+}
+
+/**
+ * A warning when the sign-in address on slips and messages works only on this computer, such as localhost, so that
+ * the principal does not print or send an address students' phones cannot open.
+ */
+export function AddressWarning() {
+  const { t } = useWords()
+  const address = siteAddress(useSite())
+  if (!onlyThisComputer(address)) return null
+  return (
+    <p className="sd-form-note sd-warn-note" role="note"><AlertTriangle size={15} />
+      {t(`Phones cannot open ${address}: it works only on this computer. Before you print or send these, open KuralVizhi at the address phones use, such as this computer’s Wi-Fi address, or ask whoever runs the server to set PUBLIC_URL.`,
+        `${address} இந்தக் கணினியில் மட்டுமே திறக்கும்; கைபேசிகளில் திறக்காது. இவற்றை அச்சிடும் அல்லது அனுப்பும் முன், கைபேசிகள் பயன்படுத்தும் முகவரியில் (இந்தக் கணினியின் Wi-Fi முகவரி போன்றது) குரல்விழியைத் திறங்கள், அல்லது சர்வரை நடத்துபவரிடம் PUBLIC_URL அமைக்கச் சொல்லுங்கள்.`)}
+    </p>
   )
 }
 
@@ -46,12 +64,13 @@ function PrintedSlips({ issued }: { issued: IssuedPin[] }) {
 /** The new PINs, shown once: printed as slips, sent on WhatsApp one person at a time, or copied as a message. */
 export function PinSheet({ title, subtitle, issued, close }: { title: string; subtitle: string; issued: IssuedPin[]; close: () => void }) {
   const { t, tamil } = useWords()
+  const site = useSite()
   const [copied, setCopied] = useState('')
   const [handCopy, setHandCopy] = useState('')
   const [sent, setSent] = useState<Set<string>>(new Set())
   const nameOf = (person: Account) => (tamil ? person.nameTa : person.name)
   async function copy(item: IssuedPin) {
-    const message = pinMessage(item.person, item.pin)
+    const message = pinMessage(item.person, item.pin, site)
     if (await copyText(message)) {
       setCopied(item.person.id)
       setHandCopy('')
@@ -63,6 +82,7 @@ export function PinSheet({ title, subtitle, issued, close }: { title: string; su
         {t('These PINs are shown only now. Print the slips, or send each person their PIN on WhatsApp, before you close this. WhatsApp opens on this device with the message ready; press Send there.',
           'இந்த PIN-கள் இப்போது மட்டுமே காட்டப்படும். இதை மூடும் முன், சீட்டுகளை அச்சிடுங்கள், அல்லது ஒவ்வொருவருக்கும் WhatsApp-இல் PIN-ஐ அனுப்புங்கள். இந்தச் சாதனத்தில் WhatsApp செய்தியுடன் திறக்கும்; அங்கே அனுப்பு என்பதை அழுத்துங்கள்.')}
       </p>
+      <AddressWarning />
       <div className="sd-table-wrap">
         <table className="sd-table sd-pins">
           <caption className="sd-hidden">{t('New sign-in PINs', 'புதிய உள்நுழைவு PIN-கள்')}</caption>
@@ -75,7 +95,7 @@ export function PinSheet({ title, subtitle, issued, close }: { title: string; su
                 <td className="sd-pin-cell">{item.pin}</td>
                 <td>
                   <span className="sd-row-actions">
-                    <a className="sd-button sd-whatsapp" href={whatsAppLink(item.person.phone, pinMessage(item.person, item.pin))} target="_blank" rel="noopener noreferrer"
+                    <a className="sd-button sd-whatsapp" href={whatsAppLink(item.person.phone, pinMessage(item.person, item.pin, site))} target="_blank" rel="noopener noreferrer"
                       aria-label={t(`Send ${item.person.name} their PIN on WhatsApp`, `${item.person.nameTa}: PIN-ஐ WhatsApp-இல் அனுப்பு`)}
                       onClick={() => setSent((done) => new Set(done).add(item.person.id))}>
                       {sent.has(item.person.id) ? <Check size={15} /> : <MessageCircle size={15} />}WhatsApp

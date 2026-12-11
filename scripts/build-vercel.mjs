@@ -33,10 +33,12 @@ await writeFile(fn + '/.vc-config.json', JSON.stringify({
   shouldAddHelpers: false,
 }, null, 2))
 
+// The same headers and content security policy as server/app.ts gives the pages it serves.
 const headers = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'X-Frame-Options': 'SAMEORIGIN',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
 }
 await writeFile(output + '/config.json', JSON.stringify({
   version: 3,

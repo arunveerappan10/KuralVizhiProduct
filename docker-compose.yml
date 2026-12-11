@@ -1,12 +1,23 @@
 services:
   kuralvizhi:
     build: .
+    # Stops the server cleanly on "docker compose down", so the last viewing history is saved.
+    init: true
     ports:
-      - "3000:3000"
+      # Only this computer can open it: put Caddy or nginx with HTTPS in front to serve a school. To let other
+      # devices on this network open it directly over plain HTTP, change this to "3000:3000".
+      - "127.0.0.1:3000:3000"
     environment:
       # Set in the shell or in a .env file next to this file. Without a key, answers quote the teacher.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # The address students open, the school's name, and whether the demo accounts are on. See .env.example.
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      SCHOOL_NAME: ${SCHOOL_NAME:-}
+      SCHOOL_NAME_TA: ${SCHOOL_NAME_TA:-}
+      DEMO_ACCOUNTS: ${DEMO_ACCOUNTS:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
     volumes:
       - lessons:/app/data
     healthcheck:

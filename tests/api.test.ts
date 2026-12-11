@@ -251,7 +251,7 @@ test('the server entry point boots from an empty directory with no .env or API c
       const timer = setTimeout(() => reject(new Error('Server startup timed out: ' + output)), 12000)
       child.stdout.on('data', chunk => {
         output += chunk
-        if (output.includes('listening on port ' + port)) { clearTimeout(timer); resolve() }
+        if (output.includes('listening on http://127.0.0.1:' + port)) { clearTimeout(timer); resolve() }
       })
       child.once('exit', () => { clearTimeout(timer); reject(new Error('Server exited: ' + output)) })
       child.once('error', reject)

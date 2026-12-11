@@ -17,11 +17,14 @@ import { demoSignIn } from './demo-sign-in'
 async function school(t: TestContext, directory?: string) {
   const folder = directory ?? await mkdtemp(path.join(os.tmpdir(), 'kuralvizhi-people-'))
   if (!directory) t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }))
-  const server: Server = createServer(await createApp(folder, undefined, { videos: false, sampleActivity: false }))
+  const app = await createApp(folder, undefined, { videos: false, sampleActivity: false })
+  const server: Server = createServer(app)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const stop = async () => {
     if (!server.listening) return
+    // As on Ctrl+C, viewing history waiting to be saved is written before the server stops.
+    await app.flush()
     const closed = once(server, 'close')
     server.close()
     server.closeAllConnections()
@@ -78,8 +81,9 @@ test('the principal adds teachers and students, who can then sign in with their 
   assert.deepEqual(lessons.map((lesson) => lesson.id).sort(), ['demo-geometry', 'demo-linear'], 'A new Class 9 student sees the Class 9 lessons')
 
   const problems: [unknown, number, RegExp][] = [
-    [{ role: 'student', name: 'Copy', phone: '9876543210', language: 'en', classId: '5' }, 409, /already belongs to Lakshmi Priya/],
-    [{ role: 'student', name: 'Demo copy', phone: '9000000202', language: 'en', classId: '5' }, 409, /Karthik M/],
+    // A teacher's number is theirs alone, and a student's number can be shared only with brothers and sisters.
+    [{ role: 'teacher', name: 'Copy', phone: '9876543210', language: 'en', subjects: ['tamil'], classIds: ['5'] }, 409, /already belongs to Lakshmi Priya/],
+    [{ role: 'student', name: 'Demo copy', phone: '9000000101', language: 'en', classId: '5' }, 409, /Kavitha Raman/],
     [{ role: 'student', name: 'Ravi', phone: '12345', language: 'en', classId: '5' }, 400, /10-digit mobile number/],
     [{ role: 'student', name: 'Ravi', phone: '5876543210', language: 'en', classId: '5' }, 400, /starts with 6, 7, 8 or 9/],
     [{ role: 'student', name: 'R', phone: '9876543211', language: 'en', classId: '5' }, 400, /at least two letters/],
@@ -193,7 +197,7 @@ test('the principal changes a teacher’s classes and a student’s class, and p
   assert.deepEqual(lessons.map((lesson) => lesson.id).sort(), ['demo-geometry', 'demo-linear'], 'In Class 9 he sees the Class 9 lessons')
 
   const problems: [string, unknown, number, RegExp][] = [
-    [ravi.id, { role: 'student', name: 'Ravi Kumar', phone: '9000000202', language: 'en', classId: '9' }, 409, /already belongs to Karthik M/],
+    [ravi.id, { role: 'student', name: 'Ravi Kumar', phone: '9000000102', language: 'en', classId: '9' }, 409, /already belongs to Senthil Kumar/],
     [ravi.id, { ...kavithaDetails, phone: '9876543299' }, 400, /A student cannot become a teacher/],
     ['admin-revathi', { role: 'student', name: 'Revathi', phone: '9000000001', language: 'en', classId: '9' }, 403, /cannot be changed/],
     ['student-nobody', { role: 'student', name: 'Nobody', phone: '9876500000', language: 'en', classId: '9' }, 404, /not on the school list/],
@@ -256,7 +260,6 @@ test('each person signs in with their own PIN, which only the principal sees, on
   // Only the principal makes a new PIN, for teachers and students. It ends their sessions and the wait.
   const kavitha = await as('teacher-kavitha')
   assert.equal((await kavitha.post('/school/people/' + ravi.id + '/pin', {})).status, 403)
-  assert.equal((await principal.post('/school/people/admin-revathi/pin', {})).status, 403)
   assert.equal((await principal.post('/school/people/student-nobody/pin', {})).status, 404)
   const reset = await principal.post('/school/people/' + ravi.id + '/pin', {})
   assert.equal(reset.status, 200)
@@ -364,7 +367,6 @@ test('a removed person is signed out at once, and a removed student’s history 
   assert.equal((await principal.call('/school/people/teacher-kavitha', { method: 'DELETE' })).status, 204)
   assert.ok((await (await principal.call('/lessons')).json() as Lesson[]).some((lesson) => lesson.teacherId === 'teacher-kavitha'))
 
-  await new Promise((resolve) => setTimeout(resolve, 1300))
   await stop()
   const again = await school(t, folder)
   const signIn = await fetch(again.url + '/session', again.json({ accountId: 'student-karthik' }))

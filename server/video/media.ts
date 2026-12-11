@@ -13,21 +13,49 @@ function ffmpegPath(): Promise<string> {
   return bundled
 }
 
-async function run(args: string[], limit = 64 * 1024 * 1024): Promise<{ code: number; stdout: Buffer; stderr: string }> {
+/** ffmpeg stopped because it took far longer than its work should. */
+export class MediaTimeout extends Error {
+  constructor(seconds: number) { super(`ffmpeg did not finish within ${Math.max(1, Math.round(seconds / 60))} minutes, so it was stopped.`) }
+}
+
+interface RunOptions {
+  /** The most output kept, in bytes. Beyond it, ffmpeg is stopped. */
+  limit?: number
+  /** How long ffmpeg may run. A damaged file can make it hang, and videos are processed one at a time. */
+  timeoutMs?: number
+  /** Takes the output as it arrives, instead of keeping it. */
+  onData?: (chunk: Buffer) => void
+}
+
+async function run(args: string[], options: RunOptions = {}): Promise<{ code: number; stdout: Buffer; stderr: string }> {
+  const { limit = 64 * 1024 * 1024, timeoutMs = 2 * 60 * 1000, onData } = options
   const binary = await ffmpegPath()
   return new Promise((resolve, reject) => {
     const child = spawn(binary, ['-hide_banner', '-nostdin', ...args], { windowsHide: true })
     const out: Buffer[] = []
     let size = 0
     let stderr = ''
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill('SIGKILL')
+    }, timeoutMs)
     child.stdout.on('data', (chunk: Buffer) => {
       size += chunk.length
       if (size > limit) child.kill()
+      else if (onData) onData(chunk)
       else out.push(chunk)
     })
     child.stderr.on('data', (chunk: Buffer) => { if (stderr.length < 200_000) stderr += chunk })
-    child.on('error', reject)
-    child.on('close', (code) => resolve({ code: code ?? 1, stdout: Buffer.concat(out), stderr }))
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (timedOut) reject(new MediaTimeout(timeoutMs / 1000))
+      else resolve({ code: code ?? 1, stdout: Buffer.concat(out), stderr })
+    })
   })
 }
 
@@ -58,14 +86,25 @@ export async function probe(file: string): Promise<MediaInfo> {
   return parseMediaInfo(stderr)
 }
 
-/** Mono 16 kHz samples, the format the speech recogniser expects. */
+/**
+ * Mono 16 kHz samples, the format the speech recogniser expects. They are written into one array as ffmpeg decodes
+ * them, so a two-hour class needs about 460 MB rather than three copies of that.
+ */
 export async function readAudio(file: string, maximumSeconds: number): Promise<Float32Array> {
-  const { code, stdout, stderr } = await run(['-i', file, '-vn', '-ac', '1', '-ar', '16000', '-t', String(maximumSeconds), '-f', 'f32le', 'pipe:1'],
-    maximumSeconds * 16000 * 4 + 1024)
+  const bytes = new Uint8Array(Math.ceil(maximumSeconds) * 16000 * 4)
+  let filled = 0
+  const { code, stderr } = await run(['-i', file, '-vn', '-ac', '1', '-ar', '16000', '-t', String(maximumSeconds), '-f', 'f32le', 'pipe:1'], {
+    limit: bytes.length,
+    // Decoding takes seconds for each hour of class, so a hang is stopped long before the class could play through.
+    timeoutMs: 5 * 60 * 1000 + maximumSeconds * 500,
+    onData: (chunk) => {
+      bytes.set(chunk.subarray(0, bytes.length - filled), filled)
+      filled = Math.min(bytes.length, filled + chunk.length)
+    },
+  })
   if (code !== 0) throw new Error('Could not read the audio: ' + stderr.trim().split('\n').pop())
-  const samples = new Float32Array(Math.floor(stdout.length / 4))
-  for (let i = 0; i < samples.length; i++) samples[i] = stdout.readFloatLE(i * 4)
-  return samples
+  // ffmpeg writes little-endian samples, the byte order of every machine the server runs on.
+  return new Float32Array(bytes.buffer, 0, Math.floor(filled / 4))
 }
 
 export const thumbnailSize = { width: 48, height: 27 }
@@ -81,11 +120,6 @@ export async function grabFrame(file: string, atMs: number, jpeg: string, width 
   const pixels = thumbnailSize.width * thumbnailSize.height
   if (code !== 0 || stdout.length < pixels) return null
   return new Uint8Array(stdout.subarray(0, pixels))
-}
-
-export async function frameSize(jpeg: string): Promise<{ width: number; height: number }> {
-  const info = parseMediaInfo((await run(['-i', jpeg])).stderr)
-  return { width: info.width, height: info.height }
 }
 
 /** Evenly spaced moments that cover the class, at most one every few seconds. */

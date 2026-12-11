@@ -9,9 +9,6 @@ export { TutorError, type FramePhoto, type Tutor } from './prompts'
 
 export const tutorModel = () => process.env.CLAUDE_MODEL || 'claude-opus-5-5'
 
-/** Claude is used when the server has an API key. */
-export const hasClaudeCredentials = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN)
-
 function image(photo: FramePhoto): Anthropic.Beta.BetaImageBlockParam {
   return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: photo.jpeg.toString('base64') } }
 }

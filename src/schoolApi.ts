@@ -60,7 +60,7 @@ export function onDoubtsChanged(callback: () => void): () => void {
 /** A student's own questions, the questions a teacher can answer, or every question for the principal. */
 export const listDoubts = () => request<DoubtView[]>('/api/doubts')
 export const sendDoubt = (doubt: NewDoubt) => request<DoubtView>('/api/doubts', jsonBody('POST', doubt))
-/** With `confirm`, each student gets the KuralVizhi explanation they heard, now checked by the teacher. */
+/** With `confirm`, `answer` is the KuralVizhi explanation the teacher read, and every student chosen heard that explanation. */
 export const answerDoubts = (ids: string[], answer: string, confirm = false) =>
   request<DoubtView[]>('/api/doubts/answer', jsonBody('POST', confirm ? { ids, answer, confirm } : { ids, answer }))
 export const closeDoubts = (ids: string[]) => request<DoubtView[]>('/api/doubts/close', jsonBody('POST', { ids }))

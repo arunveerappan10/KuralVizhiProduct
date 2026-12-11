@@ -29,7 +29,8 @@ import QuestionQueue from './teacher/QuestionQueue'
 import ClassInsights from './teacher/ClassInsights'
 import ParentReports from './school/ParentReports'
 import SchoolDashboard from './school/SchoolDashboard'
-import { demoSchool, describeAccount, homeRoute, initials, roleName, type Account, type Role } from './auth/accounts'
+import { describeAccount, homeRoute, initials, roleName, type Account, type Role } from './auth/accounts'
+import { isDemoSchool, schoolName, useSite } from './site'
 import LoginPage from './auth/LoginPage'
 import { useSession } from './auth/session'
 import { listDoubts, onDoubtsChanged } from './schoolApi'
@@ -143,6 +144,7 @@ export default function App() {
   const [size, setSize] = useState(() => preference('textSize', '100'))
   const [health, setHealth] = useState<'checking' | 'online' | 'offline'>('checking')
   const main = useRef<HTMLElement>(null)
+  const site = useSite()
   const tamil = language === 'ta'
   const t = (en: string, ta: string) => (tamil ? ta : en)
   const [area, lessonId] = route.split('/')
@@ -444,12 +446,15 @@ export default function App() {
               <span>
                 <strong>{tamil ? account.nameTa : account.name}</strong>
                 <small>{account.role === 'admin' ? roleLabel : roleLabel + ' · ' + describeAccount(account, tamil)}</small>
-                <small>{tamil ? demoSchool.nameTa : demoSchool.name}</small>
+                <small>{schoolName(site, tamil)}</small>
               </span>
             </div>
             <p>
-              {t('This account belongs to a fictional demo school. The server checks every request against its role, subjects and class. People sign in with their mobile number and a PIN from the principal. A real deployment can also check the number by SMS and load classes from school records.',
-                'இந்தக் கணக்கு ஒரு கற்பனை மாதிரிப் பள்ளியைச் சேர்ந்தது. ஒவ்வொரு கோரிக்கையையும் இதன் பங்கு, பாடங்கள், வகுப்புக்கு ஏற்பச் சேவையகம் சரிபார்க்கிறது. ஒவ்வொருவரும் தம் கைபேசி எண்ணையும் தலைமை ஆசிரியர் தந்த PIN-ஐயும் கொண்டு உள்நுழைகிறார்கள். உண்மையான பயன்பாட்டில் கைபேசி எண்ணைக் குறுஞ்செய்தி மூலமும் சரிபார்க்கலாம், வகுப்புகளைப் பள்ளிப் பதிவுகளிலிருந்து எடுக்கலாம்.')}
+              {isDemoSchool(site)
+                ? t('This account belongs to a fictional demo school. The server checks every request against its role, subjects and class. People sign in with their mobile number and a PIN from the principal. A real deployment can also check the number by SMS and load classes from school records.',
+                  'இந்தக் கணக்கு ஒரு கற்பனை மாதிரிப் பள்ளியைச் சேர்ந்தது. ஒவ்வொரு கோரிக்கையையும் இதன் பங்கு, பாடங்கள், வகுப்புக்கு ஏற்பச் சேவையகம் சரிபார்க்கிறது. ஒவ்வொருவரும் தம் கைபேசி எண்ணையும் தலைமை ஆசிரியர் தந்த PIN-ஐயும் கொண்டு உள்நுழைகிறார்கள். உண்மையான பயன்பாட்டில் கைபேசி எண்ணைக் குறுஞ்செய்தி மூலமும் சரிபார்க்கலாம், வகுப்புகளைப் பள்ளிப் பதிவுகளிலிருந்து எடுக்கலாம்.')
+                : t('The server checks every request against this account’s role, subjects and class. People sign in with their mobile number and a PIN from the principal.',
+                  'ஒவ்வொரு கோரிக்கையையும் இந்தக் கணக்கின் பங்கு, பாடங்கள், வகுப்புக்கு ஏற்பச் சேவையகம் சரிபார்க்கிறது. ஒவ்வொருவரும் தம் கைபேசி எண்ணையும் தலைமை ஆசிரியர் தந்த PIN-ஐயும் கொண்டு உள்நுழைகிறார்கள்.')}
             </p>
             <button className="dialog-primary" onClick={() => void signOut()}>
               <LogOut size={16} />

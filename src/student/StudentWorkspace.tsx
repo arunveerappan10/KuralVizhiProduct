@@ -18,7 +18,7 @@ import LessonLibrary, { demoSubject, LanguageSwitch, type Language } from './Les
 import MyQuestions, { answersSpeech, SentNotice, useAnswerReader, useMyDoubts, type MyDoubts, type SentQuestion } from './MyQuestions'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
-import { useStudyRecord } from './useStudyRecord'
+import { idleMs, useLastActivity, useStudyRecord } from './useStudyRecord'
 import { boardIn, boardName, demoTitle, tamilBoardObjects, tamilBoards } from './tamilDemo'
 import './student.css'
 
@@ -137,14 +137,21 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
   const title = demoTitle(lesson, tamil)
   const phrase = (en: string, ta: string): SpeechPart => ({ text: tamil ? ta : en, language })
   const record = useStudyRecord(lesson.id, recordActivity)
+  const lastActivity = useLastActivity()
+  // Whether the student is listening to the teacher's recording, an answer or a conversation. Set after the
+  // conversation below on every render, and read by the study timer.
+  const listening = useRef<() => boolean>(() => false)
 
   useEffect(() => {
-    // Progress is the share of board steps reached. Time counts while the page is visible.
+    // Progress is the share of board steps reached. Time counts while the page is visible and the student is studying:
+    // they did something in the last three minutes, or they are listening.
     const reached = Math.round(sessionTime(lesson) * (step + 1) / Math.max(1, lesson.snapshots.length))
     record.progress(0, reached)
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') record.progress(1000, reached) }, 1000)
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && (listening.current() || Date.now() - lastActivity.current < idleMs)) record.progress(1000, reached)
+    }, 1000)
     return () => window.clearInterval(timer)
-  }, [lesson, step, record])
+  }, [lesson, step, record, lastActivity])
 
   const conversation = useConversation({
     voice,
@@ -155,6 +162,8 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
     silenceNotice: [phrase('I did not hear anything, so I have stopped listening. Press Start talking when you are ready.',
       'எதுவும் கேட்கவில்லை, அதனால் கேட்பதை நிறுத்திவிட்டேன். தயாரானதும் ‘பேசத் தொடங்கு’ பொத்தானை அழுத்துங்கள்.')],
   })
+
+  listening.current = () => audioPlaying || conversation.isActive() || Boolean(window.speechSynthesis?.speaking)
 
   const reader = useAnswerReader(conversation, voice, language)
   const lessonDoubts = doubts.doubts.filter((doubt) => doubt.lessonId === lesson.id)

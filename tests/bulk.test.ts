@@ -94,7 +94,7 @@ async function school(t: TestContext) {
 }
 
 test('the principal checks a file, then adds everyone it can, each with a PIN of their own', async (t) => {
-  const { as, signIn } = await school(t)
+  const { as, signIn, url } = await school(t)
   const principal = await as('admin-revathi')
   const people = async () => await (await principal.call('/school/people')).json() as Account[]
   const before = (await people()).length
@@ -102,18 +102,20 @@ test('the principal checks a file, then adds everyone it can, each with a PIN of
     { role: 'student', name: 'Kavya R', nameTa: 'காவ்யா ரா', phone: '+91 97000 11101', language: 'ta', classId: '7', parentPhone: '97000 22201' },
     { role: 'student', name: 'Rahul S', phone: '9700011102', language: 'en', classId: '9', parentPhone: '9700022202' },
     { role: 'student', name: 'Meera K', phone: '9700011101', language: 'en', classId: '7' },
-    { role: 'student', name: 'Anu P', phone: '9000000201', language: 'en', classId: '7' },
+    { role: 'teacher', name: 'Anu P', phone: '9000000201', language: 'en', subjects: ['english'], classIds: ['7'] },
     { role: 'student', name: 'Ravi T', phone: '9700011103', language: 'en', classId: '13' },
     { role: 'student', name: 'Siva M', phone: '9700011104', language: 'en', classId: '7', parentPhone: '12345' },
     { role: 'teacher', name: 'Lakshmi N', phone: '9700011105', language: 'ta', subjects: ['tamil'], classIds: ['6', '7'], classTeacherOf: '7' },
     { role: 'teacher', name: 'Arun P', phone: '9700011106', language: 'en', subjects: ['mathematics'], classIds: ['7'], classTeacherOf: '7' },
+    { role: 'teacher', name: 'Mani R', phone: '9700011102', language: 'en', subjects: ['science'], classIds: ['9'] },
   ]
+  // Kavya and Meera are sisters on one family phone. A teacher's number cannot be a student's too.
   const problems = [
-    { row: 2, message: 'Another row has the same mobile number.' },
     { row: 3, message: 'This mobile number already belongs to Priya S.' },
     { row: 4, message: 'Choose a class from 1 to 10.' },
     { row: 5, message: 'Enter the parent’s 10-digit mobile number, or leave it empty.' },
     { row: 7, message: 'Another row makes someone class teacher of the same class.' },
+    { row: 8, message: 'Another row has the same mobile number.' },
   ]
 
   const checked = await principal.post('/school/people/import', { people: rows, check: true })
@@ -125,13 +127,21 @@ test('the principal checks a file, then adds everyone it can, each with a PIN of
   assert.equal(response.status, 201)
   const result = await response.json() as { added: { person: Account; pin: string }[]; problems: unknown[] }
   assert.deepEqual(result.problems, problems)
-  assert.deepEqual(result.added.map(({ person }) => person.name), ['Kavya R', 'Rahul S', 'Lakshmi N'])
-  assert.equal((await people()).length, before + 3)
+  assert.deepEqual(result.added.map(({ person }) => person.name), ['Kavya R', 'Rahul S', 'Meera K', 'Lakshmi N'])
+  assert.equal((await people()).length, before + 4)
   for (const { person, pin } of result.added) {
     assert.match(pin, /^\d{6}$/)
     assert.ok(person.pinIssuedAt, 'The principal’s list says who has their own PIN')
     assert.equal(typeof await signIn(person.phone, pin), 'string', person.name + ' signs in with their PIN')
     assert.equal(await signIn(person.phone, demoPin), 401, 'and not with the demo PIN')
+  }
+  // On the shared number, each sister's PIN signs in as her.
+  const [kavyaPin, meeraPin] = ['Kavya R', 'Meera K'].map((name) => result.added.find(({ person }) => person.name === name)!.pin)
+  assert.notEqual(kavyaPin, meeraPin)
+  for (const [pin, name] of [[kavyaPin, 'Kavya R'], [meeraPin, 'Meera K']]) {
+    const cookie = await signIn('9700011101', pin)
+    const session = await (await fetch(url + '/session', { headers: { cookie: String(cookie) } })).json() as { account: Account }
+    assert.equal(session.account.name, name)
   }
   const kavya = (await people()).find((person) => person.name === 'Kavya R')
   assert.deepEqual(kavya && { phone: kavya.phone, parentPhone: kavya.role === 'student' && kavya.parentPhone }, { phone: '9700011101', parentPhone: '9700022201' })

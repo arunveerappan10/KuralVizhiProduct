@@ -49,6 +49,16 @@ function askedBy(doubts: DoubtView[], tamil: boolean): string {
   return `${names.slice(0, 2).join(', ')} and ${names.length - 2} ${names.length === 3 ? 'other' : 'others'}`
 }
 
+/**
+ * The explanations KuralVizhi gave the students in a group, each with the students who heard it. Students asking the
+ * same question can hear different explanations, and a teacher confirms each one they read.
+ */
+function explanations(doubts: DoubtView[]): { text: string; doubts: DoubtView[] }[] {
+  const found = new Map<string, DoubtView[]>()
+  for (const doubt of doubts) if (doubt.aiAnswer) found.set(doubt.aiAnswer, [...(found.get(doubt.aiAnswer) ?? []), doubt])
+  return [...found.entries()].map(([text, items]) => ({ text, doubts: items }))
+}
+
 interface Recognition {
   lang: string
   continuous: boolean
@@ -159,8 +169,10 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
     setDrafts((items) => ({ ...items, [key]: value }))
   }
 
-  async function act(group: Group, action: 'answer' | 'confirm' | 'close', text = '') {
-    const ids = group.doubts.map((doubt) => doubt.id)
+  /** Answers, confirms or closes a group's questions, or only `only` of them, such as the students who heard one explanation. */
+  async function act(group: Group, action: 'answer' | 'confirm' | 'close', text = '', only?: DoubtView[]) {
+    const chosen = only ?? group.doubts
+    const ids = chosen.map((doubt) => doubt.id)
     setBusy(group.key)
     setNotice('')
     setError('')
@@ -171,9 +183,9 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
       setDoubts((items) => items && items.map((doubt) => byId.get(doubt.id) ?? doubt))
       setDrafts(({ [group.key]: _done, ...rest }) => rest)
       setEditing(null)
-      const one = group.doubts.length === 1
-      const people = one ? group.first.studentName : `${group.doubts.length} students`
-      const peopleTa = one ? group.first.studentNameTa : `${group.doubts.length} மாணவர்களும்`
+      const one = chosen.length === 1
+      const people = one ? chosen[0].studentName : `${chosen.length} students`
+      const peopleTa = one ? chosen[0].studentNameTa : `${chosen.length} மாணவர்களும்`
       setNotice(action === 'answer' ? t(`Answer sent. ${people} can now read and hear it.`, `பதில் அனுப்பப்பட்டது. ${peopleTa} இப்போது அதைப் படிக்கலாம், கேட்கலாம்.`)
         : action === 'confirm' ? t(`Confirmed. ${people} will see that you checked KuralVizhi's explanation.`, `உறுதிசெய்யப்பட்டது. குரல்விழியின் விளக்கத்தை நீங்கள் சரிபார்த்ததை ${peopleTa} பார்க்கலாம்.`)
           : t(`Closed the question. ${people} will see that you closed it.`, `கேள்வி மூடப்பட்டது. நீங்கள் அதை மூடியதை ${peopleTa} பார்க்கலாம்.`))
@@ -226,6 +238,7 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
           const draft = draftFor(group)
           const seen = group.doubts.filter((doubt) => doubt.seenAt).length
           const fieldId = 'qq-answer-' + first.id
+          const heard = explanations(group.doubts)
           return (
             <article key={group.key} className={'qq-card' + (open ? '' : ' qq-settled')} aria-labelledby={'qq-q-' + first.id}>
               <div className="qq-meta">
@@ -241,18 +254,24 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                 {' · '}{ago(group.latestAt, tamil)}
                 {first.reason === 'unanswered' && <span className="qq-tag">{t('The lesson had no answer', 'பாடத்தில் பதில் இல்லை')}</span>}
                 {first.reason === 'student' && <span className="qq-tag">{t('Sent by the student', 'மாணவர் அனுப்பியது')}</span>}
-                {first.aiAnswer && <span className="qq-tag qq-tag-ai">{t('KuralVizhi explained it', 'குரல்விழி விளக்கியது')}</span>}
+                {heard.length > 0 && <span className="qq-tag qq-tag-ai">{t('KuralVizhi explained it', 'குரல்விழி விளக்கியது')}</span>}
               </p>
 
-              {open && first.aiAnswer && (
-                <div className="qq-ai">
-                  <span className="qq-label">{group.doubts.length > 1 ? t('KuralVizhi told the students:', 'குரல்விழி மாணவர்களுக்குச் சொன்னது:') : t('KuralVizhi told the student:', 'குரல்விழி மாணவருக்குச் சொன்னது:')}</span>
-                  <p lang={/[஀-௿]/u.test(first.aiAnswer) ? 'ta' : 'en'}>{first.aiAnswer}</p>
-                  <button type="button" className="qq-button qq-confirm" disabled={busy !== null} onClick={() => void act(group, 'confirm', first.aiAnswer)}>
-                    <CheckCircle2 size={15} />{t("KuralVizhi's explanation is right", 'குரல்விழியின் விளக்கம் சரி')}
-                  </button>
-                </div>
-              )}
+              {/* Each explanation the students heard, with its own confirmation, so a teacher confirms only what they read. */}
+              {open && heard.map((explanation, index) => {
+                const everyone = heard.length === 1 && explanation.doubts.length === group.doubts.length
+                return (
+                  <div key={index} className="qq-ai">
+                    <span className="qq-label">{everyone
+                      ? (group.doubts.length > 1 ? t('KuralVizhi told the students:', 'குரல்விழி மாணவர்களுக்குச் சொன்னது:') : t('KuralVizhi told the student:', 'குரல்விழி மாணவருக்குச் சொன்னது:'))
+                      : t(`KuralVizhi told ${askedBy(explanation.doubts, false)}:`, `குரல்விழி ${askedBy(explanation.doubts, true)} அவர்களுக்குச் சொன்னது:`)}</span>
+                    <p lang={/[஀-௿]/u.test(explanation.text) ? 'ta' : 'en'}>{explanation.text}</p>
+                    <button type="button" className="qq-button qq-confirm" disabled={busy !== null} onClick={() => void act(group, 'confirm', explanation.text, explanation.doubts)}>
+                      <CheckCircle2 size={15} />{heard.length > 1 ? t('This explanation is right', 'இந்த விளக்கம் சரி') : t("KuralVizhi's explanation is right", 'குரல்விழியின் விளக்கம் சரி')}
+                    </button>
+                  </div>
+                )
+              })}
 
               {!open && !changing && (
                 <div className="qq-answer">
@@ -285,7 +304,7 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                       </button>
                     </div>
                   )}
-                  <label htmlFor={fieldId}>{open && first.aiAnswer ? t('Or write your own answer', 'அல்லது உங்கள் சொந்தப் பதிலை எழுதுங்கள்') : t('Your answer', 'உங்கள் பதில்')}</label>
+                  <label htmlFor={fieldId}>{open && heard.length > 0 ? t('Or write your own answer', 'அல்லது உங்கள் சொந்தப் பதிலை எழுதுங்கள்') : t('Your answer', 'உங்கள் பதில்')}</label>
                   <textarea id={fieldId} rows={3} maxLength={2000} value={draft} disabled={busy === group.key}
                     placeholder={first.language === 'ta' ? t('Answer in Tamil or English. Students hear it read aloud.', 'தமிழிலோ ஆங்கிலத்திலோ பதில் சொல்லுங்கள். மாணவர்கள் அதை உரக்கக் கேட்பார்கள்.')
                       : t('Write a short, clear answer. Students hear it read aloud.', 'சுருக்கமான, தெளிவான பதிலை எழுதுங்கள். மாணவர்கள் அதை உரக்கக் கேட்பார்கள்.')}

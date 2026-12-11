@@ -10,6 +10,8 @@ export interface Filed {
   subjectId?: SubjectId
   grade?: number
   published: boolean
+  /** The teacher who created it. Lessons saved before accounts existed have none. */
+  teacherId?: string
 }
 
 /** The lesson's school subject. Lessons saved before subjects came from a list have only the subject text. */
@@ -18,13 +20,19 @@ export function subjectOf(lesson: { subject: string; subjectId?: SubjectId }): S
 }
 
 /**
- * The principal sees everything. A teacher sees lessons in their own subjects, and lessons with no subject yet
- * so that someone can file them. A student sees published lessons that have a subject and are for their class.
+ * The principal sees everything. A teacher sees their own lessons, and lessons in their own subjects for the classes
+ * they teach. A lesson without a subject or class yet is a draft that only its teacher sees; one saved before
+ * accounts existed has no teacher, so any teacher can file it. A student sees published lessons that have a subject
+ * and are for their class.
  */
 export function canView(account: Account, lesson: Filed): boolean {
   if (account.role === 'admin') return true
   const subject = subjectOf(lesson)
-  if (account.role === 'teacher') return !subject || account.subjects.includes(subject)
+  if (account.role === 'teacher') {
+    if (lesson.teacherId === account.id) return true
+    if (!subject || lesson.grade === undefined) return lesson.teacherId === undefined
+    return account.subjects.includes(subject) && teacherGrades(account).includes(lesson.grade)
+  }
   return lesson.published && subject !== undefined && lesson.grade !== undefined && lesson.grade === studentGrade(account)
 }
 

@@ -63,6 +63,7 @@
 .qq-tag-ai { background: #e6f0f7; color: #1f4f73; }
 .qq-ai { display: grid; gap: .4rem; justify-items: start; padding: .75rem .85rem; border-radius: 10px; background: #eef4f9; border: 1px solid #d3e2ee; }
 .qq-ai p { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.qq-ai + .qq-ai { margin-top: .5rem; }
 .qq-confirm { border-color: var(--qq-teal); color: var(--qq-teal); }
 .qq-answer { display: grid; gap: .4rem; padding: .75rem .85rem; border-radius: 10px; background: #f3f7f2; }
 .qq-answer p { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }

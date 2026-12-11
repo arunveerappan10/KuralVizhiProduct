@@ -1,11 +1,17 @@
-import { randomUUID } from 'node:crypto'
-import { open, readFile, rename, unlink } from 'node:fs/promises'
+import { readFile, rename } from 'node:fs/promises'
 import path from 'node:path'
-import { applyActivity, createDemoLessons, sessionTime, studyDay, type ActivityEvent, type LessonActivity } from '../src/core'
+import { applyActivity, createDemoLessons, maximumReportMs, sessionTime, studyDay, type ActivityEvent, type LessonActivity } from '../src/core'
 import { demoAccounts, isStudent, studentGrade } from '../src/auth/accounts'
-import { replaceLessonFile } from './store'
+import { writeJsonFile } from './store'
 
 const fileName = 'activity.json'
+/** Study time reported in quick succession waits this long before it is written, at most. Shutdown writes it at once. */
+export const saveDelayMs = 5000
+/**
+ * The study time a student can report ahead of the clock. Time is credited no faster than it passes, across all of a
+ * student's open lessons, with this much to spare for a slow network or a timer that fires early.
+ */
+export const studyAllowanceMs = maximumReportMs + 15_000
 const day = 24 * 60 * 60 * 1000
 const key = (record: { studentId: string; lessonId: string }) => record.studentId + ' ' + record.lessonId
 
@@ -73,9 +79,30 @@ export function sampleActivity(now = new Date()): LessonActivity[] {
   return records
 }
 
+/**
+ * How much study time each student may still report: it grows as the clock runs, up to the allowance. A browser
+ * that reports more time than has passed, or two tabs that each report the same minutes, get only the time that passed.
+ */
+export class StudyClock {
+  private readonly allowances = new Map<string, { ms: number; at: number }>()
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** The part of the reported time that is credited, which is then used up. */
+  credit(studentId: string, reportedMs: number): number {
+    const now = this.now()
+    const last = this.allowances.get(studentId)
+    const available = last ? Math.min(studyAllowanceMs, last.ms + Math.max(0, now - last.at)) : studyAllowanceMs
+    const credited = Math.max(0, Math.min(reportedMs, available))
+    this.allowances.set(studentId, { ms: available - credited, at: now })
+    return credited
+  }
+}
+
 /** What each student opened, how far they got and what they asked. Saved as one JSON file. */
 export class ActivityStore {
   private readonly records = new Map<string, LessonActivity>()
+  private readonly clock = new StudyClock()
   private writes: Promise<void> = Promise.resolve()
   private timer: NodeJS.Timeout | undefined
 
@@ -100,7 +127,8 @@ export class ActivityStore {
 
   record(studentId: string, event: ActivityEvent, durationMs: number): LessonActivity {
     const id = studentId + ' ' + event.lessonId
-    const next = applyActivity(this.records.get(id), studentId, event, durationMs)
+    const credited: ActivityEvent = event.kind === 'progress' ? { ...event, timeMs: this.clock.credit(studentId, event.timeMs) } : event
+    const next = applyActivity(this.records.get(id), studentId, credited, durationMs)
     this.records.set(id, next)
     this.scheduleSave()
     return next
@@ -137,30 +165,16 @@ export class ActivityStore {
 
   private scheduleSave() {
     if (this.timer) return
-    // Progress arrives every few seconds, so changes are written at most once a second.
+    // Progress arrives every few seconds from every student studying, so the whole file is written at most every five seconds.
     this.timer = setTimeout(() => {
       this.timer = undefined
       void this.save()
-    }, 1000)
+    }, saveDelayMs)
     this.timer.unref?.()
   }
 
   private save(): Promise<void> {
-    const work = this.writes.then(async () => {
-      const temporary = path.join(this.directory, '.writing-' + randomUUID())
-      const file = await open(temporary, 'wx', 0o600)
-      try {
-        await file.writeFile(JSON.stringify([...this.records.values()]), 'utf8')
-      } finally {
-        await file.close()
-      }
-      try {
-        await replaceLessonFile(temporary, path.join(this.directory, fileName))
-      } catch (error) {
-        await unlink(temporary).catch(() => undefined)
-        throw error
-      }
-    })
+    const work = this.writes.then(() => writeJsonFile(this.directory, fileName, [...this.records.values()]))
     this.writes = work.catch((error) => {
       console.error('Viewing history could not be saved:', error instanceof Error ? error.message : error)
     })

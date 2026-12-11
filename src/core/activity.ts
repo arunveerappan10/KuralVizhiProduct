@@ -51,9 +51,12 @@ const keptDays = 14
 /** The date in India, such as "2026-12-11", that study at this moment counts towards. */
 export const studyDay = (at: Date | number) => new Date((typeof at === 'number' ? at : at.getTime()) + indiaOffsetMs).toISOString().slice(0, 10)
 
+/** The start of the week a report covers: midnight in India six days ago, so the week is today and the six days before. */
+export const weekStart = (now = new Date()) => Date.parse(studyDay(now.getTime() - 6 * day) + 'T00:00:00+05:30')
+
 /** Study time in the seven days in India up to and including today. */
 export function weekTime(record: Pick<LessonActivity, 'daily'>, now = new Date()): number {
-  const first = studyDay(now.getTime() - 6 * day)
+  const first = studyDay(weekStart(now))
   return Object.entries(record.daily ?? {}).reduce((total, [date, ms]) => total + (date >= first && Number.isFinite(ms) ? ms : 0), 0)
 }
 

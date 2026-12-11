@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, open, readdir, readFile, rm, unlink } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, statfs, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -8,7 +8,7 @@ import {
   findInTranscript, frameAt, isVideoLessonId, skippedStep, spokenClock,
   type Language, type SkippedStep, type SubjectId, type TutorReply, type TutorRequest, type VideoFrame, type VideoLesson, type VideoStage,
 } from '../../src/core'
-import { RequestError, replaceLessonFile } from '../store'
+import { RequestError, writeJsonFile } from '../store'
 import { distinctMoments, grabFrame, probe, readAudio, sampleTimes } from './media'
 import type { Transcriber } from './transcribe'
 import type { FramePhoto, Tutor } from './prompts'
@@ -17,6 +17,20 @@ import { noTutorNotice } from './providers'
 export const videoByteLimit = Number(process.env.VIDEO_MAX_MB || 500) * 1024 * 1024
 const maximumDurationMs = 2 * 60 * 60 * 1000
 const maximumVideos = 100
+/** Videos one teacher can have waiting to be processed. Videos are processed one at a time, so one teacher cannot fill the queue. */
+export const waitingVideosPerTeacher = 3
+/** Space the disk must keep free after an upload, for the board photos, notes and everything else the server saves. */
+const spareBytes = 1024 * 1024 * 1024
+
+/** The bytes free on the disk that holds this folder, or Infinity when the system cannot say. */
+async function freeBytes(directory: string): Promise<number> {
+  try {
+    const stats = await statfs(directory)
+    return Number(stats.bavail) * Number(stats.bsize)
+  } catch {
+    return Infinity
+  }
+}
 
 const extensions: Record<string, string> = {
   'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'video/x-matroska': '.mkv',
@@ -115,9 +129,15 @@ export class VideoStore {
   async create(body: Readable, details: NewVideo): Promise<VideoLesson> {
     if (!extensions[details.mime]) throw new RequestError(415, 'Upload an MP4, WebM, MOV or MKV video, or an audio recording.')
     if (this.lessons.size >= maximumVideos) throw new RequestError(409, 'The video library is full. Delete a video to make room.')
+    if (details.teacherId && this.list().filter((lesson) => lesson.teacherId === details.teacherId && lesson.status === 'processing').length >= waitingVideosPerTeacher)
+      throw new RequestError(429, `You have ${waitingVideosPerTeacher} videos waiting to be processed. Upload more when they are ready.`)
     const id = 'v-' + randomUUID().replace(/-/g, '').slice(0, 12)
     const folder = this.folder(id)
     await mkdir(path.join(folder, 'frames'), { recursive: true })
+    if (await freeBytes(this.directory) < videoByteLimit + spareBytes) {
+      await rm(folder, { recursive: true, force: true })
+      throw new RequestError(507, 'The server’s disk is almost full. Delete old videos, or ask whoever runs the server to free some space.')
+    }
     let bytes = 0
     const counter = new Transform({
       transform(chunk: Buffer, _encoding, done) {
@@ -219,20 +239,7 @@ export class VideoStore {
   private async save(lesson: VideoLesson) {
     const write = this.writes.then(async () => {
       if (!this.lessons.has(lesson.id)) return
-      const destination = path.join(this.folder(lesson.id), 'lesson.json')
-      const temporary = path.join(this.folder(lesson.id), '.writing-' + randomUUID())
-      const file = await open(temporary, 'wx', 0o600)
-      try {
-        await file.writeFile(JSON.stringify(lesson), 'utf8')
-      } finally {
-        await file.close()
-      }
-      try {
-        await replaceLessonFile(temporary, destination)
-      } catch (error) {
-        await unlink(temporary).catch(() => undefined)
-        throw error
-      }
+      await writeJsonFile(this.folder(lesson.id), 'lesson.json', lesson)
     })
     this.writes = write.catch(() => undefined)
     return write

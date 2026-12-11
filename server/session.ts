@@ -5,14 +5,14 @@ import express, { type Request, type Response } from 'express'
 import { z } from 'zod'
 import type { Account, Role } from '../src/auth/accounts'
 import type { PeopleStore } from './people'
-import type { SignInLimits } from './pins'
+import { SignInsBusy, signInsBusy, type SignInLimits } from './pins'
 import { RequestError, replaceLessonFile } from './store'
 
 // Sign-in sessions live in a signed, HTTP-only cookie. Every API route reads the account from it,
 // so a browser cannot claim another role or subject. People sign in with their mobile number and PIN.
-// The demonstration's sample accounts can also be chosen with one click until the principal gives them their own PIN.
-// The account is looked up on every request, so a person the principal removes is signed out at once,
-// and a new PIN ends the sessions that began before it.
+// The demonstration's sample accounts can also be chosen with one click until the principal gives them their own PIN,
+// or until demo accounts are turned off. The account is looked up on every request, so a person the principal removes
+// is signed out at once, and a new PIN or signing out ends the sessions that began before it.
 
 const cookieName = 'kuralvizhi_session'
 const lifetimeMs = 7 * 24 * 60 * 60 * 1000
@@ -51,7 +51,7 @@ function readCookie(header: string | undefined, name: string): string | undefine
 }
 
 export class Sessions {
-  constructor(private readonly secret: Buffer, private readonly people: Pick<PeopleStore, 'find' | 'pinIssuedAt'>) {}
+  constructor(private readonly secret: Buffer, private readonly people: Pick<PeopleStore, 'find' | 'sessionsFrom'>) {}
 
   private sign(value: string): string {
     return createHmac('sha256', this.secret).update(value).digest('base64url')
@@ -67,8 +67,8 @@ export class Sessions {
     const issuedAt = parseInt(issued, 36)
     const age = Date.now() - issuedAt
     if (!(age > -60_000 && age < lifetimeMs)) return null
-    const pinIssuedAt = this.people.pinIssuedAt(id)
-    if (pinIssuedAt && issuedAt < Date.parse(pinIssuedAt)) return null
+    const from = this.people.sessionsFrom(id)
+    if (from && issuedAt < Date.parse(from)) return null
     return this.people.find(id) ?? null
   }
 
@@ -103,16 +103,38 @@ const signInSchema = z.union([
   z.object({ phone: z.string().regex(/^\d{10}$/u), pin: z.string().regex(/^\d{6}$/u) }).strict(),
 ])
 
-/** GET, POST and DELETE /api/session, and the sample accounts. */
-export function sessionRoutes(sessions: Sessions, people: Pick<PeopleStore, 'find' | 'list' | 'pinIssuedAt' | 'signIn'>, limits: SignInLimits) {
+/**
+ * What the sign-in page shows of a sample account, which anyone can see: the demo person's name, role, classes and
+ * demo number. Nothing else on their record, such as a parent's number, is sent.
+ */
+export function publicSample(person: Account): Account {
+  const base = { id: person.id, name: person.name, nameTa: person.nameTa, phone: person.phone, language: person.language, color: person.color, featured: true }
+  if (person.role === 'teacher') {
+    return { ...base, role: 'teacher', subjects: person.subjects, classIds: person.classIds, ...(person.classTeacherOf ? { classTeacherOf: person.classTeacherOf } : {}) }
+  }
+  return person.role === 'student' ? { ...base, role: 'student', classId: person.classId } : { ...base, role: 'admin' }
+}
+
+function wait(response: Response, ms: number) {
+  response.set('Retry-After', String(Math.ceil(ms / 1000)))
+  return Math.ceil(ms / 60_000)
+}
+
+/**
+ * GET, POST and DELETE /api/session, and the sample accounts. With `demoAccounts` off, nobody opens with one click
+ * and the demo PIN signs nobody in, so everyone needs a PIN of their own, the principal included.
+ */
+export function sessionRoutes(sessions: Sessions, people: Pick<PeopleStore, 'find' | 'list' | 'pinIssuedAt' | 'signIn' | 'signOut'>,
+  limits: SignInLimits, options: { demoAccounts?: boolean } = {}) {
   const router = express.Router()
+  const demoAccounts = options.demoAccounts !== false
   // A sample account opens with one click while it uses the demo PIN. People the principal adds are never samples.
-  const isSample = (person: Account) => person.featured === true && !people.pinIssuedAt(person.id)
+  const isSample = (person: Account) => demoAccounts && person.featured === true && !people.pinIssuedAt(person.id)
   router.get('/session', (_request, response) => {
     response.json({ account: (response.locals.account as Account | null) ?? null })
   })
   router.get('/session/accounts', (_request, response) => {
-    response.json({ accounts: people.list().filter(isSample) })
+    response.json({ accounts: people.list().filter(isSample).map(publicSample) })
   })
   router.post('/session', express.json({ limit: '4kb' }), async (request, response) => {
     const result = signInSchema.safeParse(request.body)
@@ -123,21 +145,41 @@ export function sessionRoutes(sessions: Sessions, people: Pick<PeopleStore, 'fin
       account = people.find(body.accountId)
       if (!account || !isSample(account)) throw new RequestError(404, 'No sample account matches.')
     } else {
-      const wait = limits.attempt(body.phone)
-      if (wait) {
-        const minutes = Math.ceil(wait / 60_000)
-        response.set('Retry-After', String(Math.ceil(wait / 1000)))
+      // One device can try only so many numbers, and each number only five PINs, before it waits.
+      const fromAddress = limits.attemptFrom(request.ip)
+      if (fromAddress) {
+        const minutes = wait(response, fromAddress)
+        throw new RequestError(429, `Too many sign-in tries from this device. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`)
+      }
+      if (signInsBusy()) {
+        wait(response, 30_000)
+        throw new RequestError(503, new SignInsBusy().message)
+      }
+      const forNumber = limits.attempt(body.phone)
+      if (forNumber) {
+        const minutes = wait(response, forNumber)
         throw new RequestError(429, `Too many wrong PINs for this number. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, or ask the principal for a new PIN.`)
       }
       // A wrong number and a wrong PIN get the same answer, so sign-in does not reveal who is registered.
-      account = await people.signIn(body.phone, body.pin)
+      try {
+        account = await people.signIn(body.phone, body.pin, demoAccounts)
+      } catch (error) {
+        if (!(error instanceof SignInsBusy)) throw error
+        wait(response, 30_000)
+        throw new RequestError(503, error.message)
+      }
       if (!account) throw new RequestError(401, 'The mobile number and PIN do not match.')
       limits.clear(body.phone)
+      limits.succeeded(request.ip)
     }
     sessions.issue(request, response, account)
     response.json({ account })
   })
-  router.delete('/session', (request, response) => {
+  // Signing out ends the person's sessions on every device, so a copy of the cookie stops working too. The shared
+  // sample accounts are the exception: everyone trying the demo uses them, so one person signing out ends only their own.
+  router.delete('/session', async (request, response) => {
+    const account = response.locals.account as Account | null
+    if (account && !isSample(account)) await people.signOut(account.id)
     sessions.clear(request, response)
     response.sendStatus(204)
   })

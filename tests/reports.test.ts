@@ -9,11 +9,11 @@ import test, { type TestContext } from 'node:test'
 import { createApp } from '../server/app'
 import { lessonSummaries } from '../server/school'
 import {
-  applyActivity, boardOutline, createDemoLessons, parentReport, sessionTime, studyDay, weekTime,
+  applyActivity, boardOutline, createDemoLessons, parentReport, sessionTime, studyDay, weekStart, weekTime,
   type Doubt, type LessonActivity, type LessonSummary, type ParentReportSet,
 } from '../src/core'
 import { demoAccounts, demoPin } from '../src/auth/accounts'
-import { reportMessage } from '../src/school/reportText'
+import { callName, reportMessage } from '../src/school/reportText'
 
 const day = 24 * 60 * 60 * 1000
 const now = new Date('2026-12-11T06:30:00Z')
@@ -76,7 +76,7 @@ test('a family’s report says what the student studied, asked and found hard th
 })
 
 test('the report reads naturally in English and Tamil, with one thing to do at home', () => {
-  const set: ParentReportSet = { generatedAt: now.toISOString(), since: ago(7), classId: '9', lessons: classNine, reports: [] }
+  const set: ParentReportSet = { generatedAt: now.toISOString(), since: new Date(weekStart(now)).toISOString(), classId: '9', lessons: classNine, reports: [] }
   const sender = { name: 'Kavitha Raman', nameTa: 'கவிதா ராமன்', role: 'teacher' as const }
   const records: LessonActivity[] = [{
     studentId: 'student-karthik', lessonId: 'demo-linear', firstAt: ago(3), lastAt: ago(1), opens: 2, timeMs: 1_500_000, furthestMs: 43000,
@@ -86,7 +86,7 @@ test('the report reads naturally in English and Tamil, with one thing to do at h
   const report = parentReport({ student: karthik, lessons: classNine, records, outlines, doubts: [], teacherNames, now })
   assert.equal(reportMessage(report, set, 'en', sender), [
     'Kalvi Demo Higher Secondary School · Class 9',
-    'Weekly report for Karthik M, 4–11 Dec',
+    'Weekly report for Karthik M, 5–11 Dec',
     '',
     'Karthik studied on KuralVizhi for 25 minutes this week.',
     'Lessons: Linear Equations (reached 100%).',
@@ -113,6 +113,24 @@ test('the report reads naturally in English and Tamil, with one thing to do at h
   assert.ok(quietText.includes('Karthik did not study on KuralVizhi this week.'), quietText)
   assert.ok(quietText.includes('At home: ask Karthik to start “Linear Equations” on KuralVizhi this week.'), quietText)
   assert.ok(quietText.endsWith('— Kavitha Raman, Principal'), quietText)
+})
+
+test('a report calls the student by name, keeps long lists short, and names the school it is set up for', () => {
+  assert.deepEqual(['S. Priya', 'Priya S', 'S.K. Priya', 'K Arun Kumar', 'செ. பிரியா', 'பிரியா எஸ்', 'Mohammed Irfan', 'R.'].map(callName),
+    ['Priya', 'Priya', 'Priya', 'Arun', 'பிரியா', 'பிரியா', 'Mohammed', 'R.'])
+  const lessons: LessonSummary[] = Array.from({ length: 7 }, (_, index) => ({ ...classNine[0], id: 'lesson-' + index, title: 'Lesson ' + (index + 1), isDemo: false }))
+  const set: ParentReportSet = { generatedAt: now.toISOString(), since: new Date(weekStart(now)).toISOString(), classId: '9', lessons, reports: [] }
+  const sender = { name: 'Kavitha Raman', nameTa: 'கவிதா ராமன்', role: 'teacher' as const }
+  const school = { name: 'Government High School, Melur', nameTa: 'அரசு உயர்நிலைப் பள்ளி, மேலூர்' }
+  const report = parentReport({ student: { ...karthik, name: 'S. Karthik', nameTa: 'செ. கார்த்திக்' }, lessons, records: [], outlines, doubts: [], teacherNames, now })
+  const english = reportMessage(report, set, 'en', sender, school)
+  assert.ok(english.startsWith('Government High School, Melur · Class 9\nWeekly report for S. Karthik, 5–11 Dec'), english)
+  assert.ok(english.includes('Not started yet: Lesson 1, Lesson 2, Lesson 3 and 4 more.'), english)
+  assert.ok(english.includes('At home: ask Karthik to start “Lesson 1” on KuralVizhi this week.'), english)
+  const tamil = reportMessage(report, set, 'ta', sender, school)
+  assert.ok(tamil.startsWith('அரசு உயர்நிலைப் பள்ளி, மேலூர் · 9ஆம் வகுப்பு'), tamil)
+  assert.ok(tamil.includes('இன்னும் தொடங்காதவை: Lesson 1, Lesson 2, Lesson 3, மேலும் 4.'), tamil)
+  assert.ok(tamil.includes('இந்த வாரம் கார்த்திக் குரல்விழியில் “Lesson 1” பாடத்தைத் தொடங்கட்டும்.'), tamil)
 })
 
 async function school(t: TestContext) {

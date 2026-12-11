@@ -1,6 +1,10 @@
 import path from 'node:path'
 import { createApp, settings } from './app'
+import { stopGracefully } from './shutdown'
 
-const { port, dataDirectory } = settings()
+const { port, host, dataDirectory } = settings()
 const app = await createApp(dataDirectory, path.resolve('dist'))
-app.listen(port, '0.0.0.0', () => console.log('KuralVizhi AI is listening on port ' + port))
+const server = app.listen(port, host, () => {
+  console.log(`KuralVizhi AI is listening on http://${host.includes(':') ? `[${host}]` : host}:${port}`)
+})
+stopGracefully(server, app)

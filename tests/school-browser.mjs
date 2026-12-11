@@ -165,7 +165,7 @@ try {
       await form.getByRole('button', { name: 'Add student', exact: true }).click()
       await form.getByRole('alert').filter({ hasText: 'Enter the full name.' }).waitFor()
       await form.getByLabel('Full name').fill(studentName)
-      await form.getByLabel('Mobile number').fill('90000 00202')
+      await form.getByLabel('Mobile number').fill('90000 00101')
       // Every class from 1 to 10 can be chosen, one for each standard.
       const classSelect = form.getByRole('combobox', { name: 'Class', exact: true })
       assert.deepEqual(await classSelect.locator('option:not([disabled])').allInnerTexts(), Array.from({ length: 10 }, (_, index) => `Class ${index + 1}`))
@@ -174,7 +174,8 @@ try {
       await classSelect.selectOption('7')
       await form.getByText('No teacher teaches Class 7 yet.', { exact: false }).waitFor()
       await form.getByRole('button', { name: 'Add student', exact: true }).click()
-      await form.getByRole('alert').filter({ hasText: 'This mobile number already belongs to Karthik M.' }).waitFor()
+      // A student can share a brother's or sister's number, but not a teacher's.
+      await form.getByRole('alert').filter({ hasText: 'This mobile number already belongs to Kavitha Raman.' }).waitFor()
       await form.getByText('When you add them, KuralVizhi makes their sign-in PIN and shows it to you once', { exact: false }).waitFor()
       await form.getByLabel('Mobile number').fill(studentPhone)
       await form.getByRole('button', { name: 'Add student', exact: true }).click()

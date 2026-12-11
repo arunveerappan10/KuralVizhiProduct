@@ -1,18 +1,20 @@
-import { demoSchool, describeAccount, formatPhone, type Account } from '../auth/accounts'
+import { describeAccount, formatPhone, type Account } from '../auth/accounts'
+import type { Site } from '../core'
+import { siteAddress } from '../site'
 
 // Giving people their sign-in PINs without SMS: on a printed slip, in a message the principal copies, or in WhatsApp
 // on the principal's own phone or computer.
 
-/** The sign-in page for the person's role on this site. */
-export const signInAddress = (person: Account) => `${window.location.origin}/#/login/${person.role === 'admin' ? 'principal' : person.role}`
+/** The sign-in page for the person's role: at the school's public address when the server has one, or at this page's. */
+export const signInAddress = (person: Account, site: Site) => `${siteAddress(site)}/#/login/${person.role === 'admin' ? 'principal' : person.role}`
 
 /** The message that goes with a new PIN, in the language the person uses. */
-export function pinMessage(person: Account, pin: string): string {
-  const address = signInAddress(person)
+export function pinMessage(person: Account, pin: string, site: Site): string {
+  const address = signInAddress(person, site)
   return person.language === 'ta'
-    ? `${demoSchool.nameTa}\n${person.nameTa} (${describeAccount(person, true)}) குரல்விழியில் உள்நுழைய: ${address} திறந்து, கைபேசி எண் ${formatPhone(person.phone)}, PIN ${pin} உள்ளிடுங்கள்.\n`
+    ? `${site.school.nameTa}\n${person.nameTa} (${describeAccount(person, true)}) குரல்விழியில் உள்நுழைய: ${address} திறந்து, கைபேசி எண் ${formatPhone(person.phone)}, PIN ${pin} உள்ளிடுங்கள்.\n`
       + 'இந்த PIN-ஐ யாரிடமும் பகிர வேண்டாம். மறந்துவிட்டால், தலைமை ஆசிரியரிடம் புதிய PIN கேளுங்கள்.'
-    : `${demoSchool.name}\nTo sign in to KuralVizhi, ${person.name} (${describeAccount(person)}) opens ${address} and enters the mobile number ${formatPhone(person.phone)} and the PIN ${pin}.\n`
+    : `${site.school.name}\nTo sign in to KuralVizhi, ${person.name} (${describeAccount(person)}) opens ${address} and enters the mobile number ${formatPhone(person.phone)} and the PIN ${pin}.\n`
       + 'Keep this PIN private. If it is forgotten, ask the principal for a new one.'
 }
 

@@ -148,9 +148,17 @@ test('the teacher sees what KuralVizhi explained and can confirm it in one step'
 
   const waiting = await (await kavitha('/doubts')).json() as DoubtView[]
   assert.deepEqual(waiting.map((doubt) => doubt.aiAnswer).sort(), ['Put x = 5 back into 3x + 7.', 'Substitute 5 for x and see if you get 22.'])
-  const confirmed = await (await kavitha('/doubts/answer', { ids: waiting.map((doubt) => doubt.id), answer: waiting[0].aiAnswer, confirm: true })).json() as DoubtView[]
-  assert.ok(confirmed.every((doubt) => doubt.status === 'answered' && doubt.confirmed && doubt.answer === doubt.aiAnswer),
-    'Each student gets the explanation they heard, now checked by the teacher')
+  // The two students heard different explanations, so confirming the one the teacher read cannot cover both.
+  const mixed = await kavitha('/doubts/answer', { ids: waiting.map((doubt) => doubt.id), answer: waiting[0].aiAnswer, confirm: true })
+  assert.equal(mixed.status, 409)
+  assert.match((await mixed.json()).error, /heard a different explanation/)
+  assert.ok((await (await kavitha('/doubts')).json() as DoubtView[]).every((doubt) => doubt.status === 'open'), 'Nothing was confirmed')
+  const confirmed: DoubtView[] = []
+  for (const doubt of waiting) {
+    confirmed.push(...await (await kavitha('/doubts/answer', { ids: [doubt.id], answer: doubt.aiAnswer, confirm: true })).json() as DoubtView[])
+  }
+  assert.ok(confirmed.length === 2 && confirmed.every((doubt) => doubt.status === 'answered' && doubt.confirmed && doubt.answer === doubt.aiAnswer),
+    'Each student gets the explanation they heard, checked by the teacher')
   const mine = (await (await karthik('/doubts')).json() as DoubtView[])[0]
   assert.deepEqual([mine.answer, mine.confirmed, mine.teacherName], ['Put x = 5 back into 3x + 7.', true, 'Kavitha Raman'])
 
