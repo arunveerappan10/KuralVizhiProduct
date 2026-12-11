@@ -49,7 +49,7 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
     {
       Icon: PencilLine, label: t('A class you teach live', 'நேரடியாகக் கற்பிக்கும் வகுப்பு'), title: t('Teach on the KuralVizhi board', 'குரல்விழிப் பலகையில் கற்பியுங்கள்'),
       text: t('In Teacher Studio, press Voice and teach. The maths you say is written on the board, and each explanation is saved with your voice, linked to what you wrote or pointed at. Photos of a classroom board can be added too.',
-        'ஆசிரியர் அரங்கில் ‘Voice’ பொத்தானை அழுத்திக் கற்பியுங்கள். நீங்கள் சொல்லும் கணக்கு பலகையில் எழுதப்படும். ஒவ்வொரு விளக்கமும் உங்கள் குரலுடன் சேமிக்கப்பட்டு, நீங்கள் எழுதியதுடனோ சுட்டிக்காட்டியதுடனோ இணைக்கப்படும். வகுப்பறைப் பலகையின் படங்களையும் சேர்க்கலாம்.'),
+        'ஆசிரியர் அரங்கில் ‘குரல்’ பொத்தானை அழுத்திக் கற்பியுங்கள். நீங்கள் சொல்லும் கணக்கு பலகையில் எழுதப்படும். ஒவ்வொரு விளக்கமும் உங்கள் குரலுடன் சேமிக்கப்பட்டு, நீங்கள் எழுதியதுடனோ சுட்டிக்காட்டியதுடனோ இணைக்கப்படும். வகுப்பறைப் பலகையின் படங்களையும் சேர்க்கலாம்.'),
     },
   ]
 
@@ -108,7 +108,7 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
     {
       Icon: PencilLine, title: t('Speak maths onto the board', 'பேசினால் பலகையில் எழுதும்'),
       text: t('In Teacher Studio, press Voice and say “one plus two equals three”: 1 + 2 = 3 appears on the board, and your explanation is saved with it.',
-        'ஆசிரியர் அரங்கில் ‘Voice’ பொத்தானை அழுத்தி “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” என்று சொன்னால், பலகையில் 1 + 2 = 3 தோன்றும்; உங்கள் விளக்கமும் அதனுடன் சேமிக்கப்படும்.'),
+        'ஆசிரியர் அரங்கில் ‘குரல்’ பொத்தானை அழுத்தி “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” என்று சொன்னால், பலகையில் 1 + 2 = 3 தோன்றும்; உங்கள் விளக்கமும் அதனுடன் சேமிக்கப்படும்.'),
     },
     {
       Icon: Sparkles, title: t('Explains beyond the class', 'வகுப்பைத் தாண்டியும் விளக்குகிறது'),
@@ -151,7 +151,7 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
     <div className="home-page" lang={language}>
       <header className="home-header">
         <div className="home-bar">
-          <a className="home-logo" href="#/" aria-label="KuralVizhi AI home">
+          <a className="home-logo" href="#/" aria-label={t('KuralVizhi AI home', 'குரல்விழி முகப்பு')}>
             <img src="/mark.svg" alt="" />
             <span><strong>KuralVizhi <b>AI</b></strong><small lang="ta">குரல்விழி</small></span>
           </a>
@@ -194,7 +194,7 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
             </div>
             {voice.voiceMessage && <p className="home-voice-note" role="status">{voice.voiceMessage}</p>}
           </div>
-          <div className="home-hero-visual" aria-hidden="true"><ChalkDiagram /></div>
+          <div className="home-hero-visual" aria-hidden="true"><ChalkDiagram tamil={tamil} /></div>
         </section>
 
         {!account && (

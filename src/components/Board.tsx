@@ -6,6 +6,8 @@ interface BoardProps {
   description?: string
   highlightId?: string
   onPoint?: (x: number, y: number, objectId?: string) => void
+  /** Names an unlabelled or empty board in Tamil. */
+  tamil?: boolean
 }
 
 function ObjectDrawing({ object }: { object: BoardObject }) {
@@ -57,7 +59,7 @@ function ObjectDrawing({ object }: { object: BoardObject }) {
   )
 }
 
-export function Board({ snapshot, description, highlightId, onPoint }: BoardProps) {
+export function Board({ snapshot, description, highlightId, onPoint, tamil = false }: BoardProps) {
   const svg = useRef<SVGSVGElement>(null)
   function point(event: MouseEvent<SVGElement>, objectId?: string) {
     if (!onPoint || !svg.current) return
@@ -76,12 +78,12 @@ export function Board({ snapshot, description, highlightId, onPoint }: BoardProp
       className="lesson-board"
       viewBox="0 0 760 360"
       role={onPoint ? 'group' : 'img'}
-      aria-label={snapshot.label || 'Lesson whiteboard'}
+      aria-label={snapshot.label || (tamil ? 'பாடப் பலகை' : 'Lesson whiteboard')}
       onClick={(event) => point(event)}
     >
       <title>{snapshot.label}</title>
       <desc>
-        {description || snapshot.objects.map((o) => o.description || o.label).join('. ') || 'The board is empty.'}
+        {description || snapshot.objects.map((o) => o.description || o.label).join('. ') || (tamil ? 'பலகை காலியாக உள்ளது.' : 'The board is empty.')}
       </desc>
       {snapshot.objects.map((object) => {
         const selected = object.id === highlightId

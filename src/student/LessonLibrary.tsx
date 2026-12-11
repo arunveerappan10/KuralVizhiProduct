@@ -13,6 +13,7 @@ import { frameUrl } from '../videoApi'
 import MyQuestions, { answersSpeech, useAnswerReader, type MyDoubts } from './MyQuestions'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
+import { boardIn, demoTitle } from './tamilDemo'
 
 export type { Language } from '../core'
 
@@ -25,17 +26,6 @@ export function LanguageSwitch({ value, onChange }: { value: Language; onChange:
   )
 }
 
-const tamilTitles: Record<string, string> = {
-  'demo-linear': 'நேரியல் சமன்பாடுகள்',
-  'demo-geometry': 'செங்கோண முக்கோணங்கள்',
-  'demo-fractions': 'பின்னங்களைக் கூட்டுதல்',
-  'demo-matter': 'பருப்பொருளின் நிலைகள்',
-}
-
-export function demoTitle(lesson: Lesson, tamil: boolean) {
-  return (tamil && tamilTitles[lesson.id]) || lesson.title
-}
-
 /** The subject shown on a lesson, in the student's language. The geometry sample names its topic. */
 export function demoSubject(lesson: { id: string; subject: string; subjectId?: SubjectId }, tamil: boolean) {
   if (lesson.id === 'demo-geometry') return tamil ? 'வடிவியல்' : 'Geometry'
@@ -43,12 +33,12 @@ export function demoSubject(lesson: { id: string; subject: string; subjectId?: S
   return subject ? subjectName(subject, tamil) : lesson.subject
 }
 
-function LessonCover({ lesson }: { lesson: Lesson }) {
+function LessonCover({ lesson, tamil }: { lesson: Lesson; tamil: boolean }) {
   if (lesson.id === 'demo-linear' || lesson.id === 'demo-geometry') {
     return <div className="sw-cover" aria-hidden="true"><LessonArt geometry={lesson.id === 'demo-geometry'} /></div>
   }
   const snapshot = lesson.snapshots.find((item) => item.objects.length)
-  return <div className="sw-cover sw-cover-custom" aria-hidden="true">{snapshot ? <Board snapshot={snapshot} /> : <BookOpen size={55} />}</div>
+  return <div className="sw-cover sw-cover-custom" aria-hidden="true">{snapshot ? <Board snapshot={boardIn(lesson, snapshot, tamil)} tamil={tamil} /> : <BookOpen size={55} />}</div>
 }
 
 /** "A, B or C" in the student's language. */
@@ -294,7 +284,7 @@ export default function LessonLibrary({ account, lessons, videos = [], doubts, l
           {filtered.map((lesson) => (
             <article className="sw-lesson-card" key={lesson.id}>
               <div className="sw-cover-wrap">
-                <LessonCover lesson={lesson} />
+                <LessonCover lesson={lesson} tamil={tamil} />
                 {lesson.isDemo && <span className="sw-demo-label">{tamil ? 'மாதிரிப் பாடம்' : 'Demo lesson'}</span>}
               </div>
               <div className="sw-card-body">

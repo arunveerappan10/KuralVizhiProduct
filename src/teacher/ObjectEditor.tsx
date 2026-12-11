@@ -1,10 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { newId, type BoardObject } from "../core";
+import { useWords } from "../i18n";
 import StudioDialog from "./StudioDialog";
 
 export const objectTypes: Record<BoardObject["type"], string> = {
   text: "Text", equation: "Equation", number: "Number", rectangle: "Rectangle",
   triangle: "Right triangle", angle: "Angle", line: "Line", ellipse: "Ellipse",
+};
+
+/** The kinds of board object, in Tamil. */
+export const objectTypesTa: Record<BoardObject["type"], string> = {
+  text: "உரை", equation: "சமன்பாடு", number: "எண்", rectangle: "செவ்வகம்",
+  triangle: "செங்கோண முக்கோணம்", angle: "கோணம்", line: "கோடு", ellipse: "நீள்வட்டம்",
 };
 
 const defaultSizes: Record<BoardObject["type"], [number, number]> = {
@@ -15,6 +22,7 @@ const defaultSizes: Record<BoardObject["type"], [number, number]> = {
 export default function ObjectEditor({ initial, initialType, count, close, onSave }: {
   initial?: BoardObject; initialType: BoardObject["type"]; count: number; close: () => void; onSave: (object: BoardObject) => void;
 }) {
+  const { t, tamil } = useWords();
   const [type, setType] = useState(initial?.type ?? initialType);
   const [label, setLabel] = useState(initial?.label ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -33,30 +41,30 @@ export default function ObjectEditor({ initial, initialType, count, close, onSav
     onSave(object);
   }
 
-  return <StudioDialog title={initial ? "Edit board object" : "Add a board object"} close={close}>
+  return <StudioDialog title={initial ? t("Edit board object", "பலகைப் பொருளைத் திருத்து") : t("Add a board object", "பலகையில் ஒரு பொருளைச் சேர்")} close={close}>
     <form className="ts-form" onSubmit={submit}>
-      <label>Object type<select value={type} onChange={event => {
+      <label>{t("Object type", "பொருளின் வகை")}<select value={type} onChange={event => {
         const value = event.target.value as BoardObject["type"];
         const [nextWidth, nextHeight] = defaultSizes[value];
         setType(value); setWidth(nextWidth); setHeight(nextHeight);
         setX(left => Math.min(left, 760 - nextWidth)); setY(top => Math.min(top, 360 - nextHeight));
-      }}>{Object.entries(objectTypes).map(([key, name]) => <option value={key} key={key}>{name}</option>)}</select></label>
-      <label>Board label<input required autoFocus maxLength={120} value={label}
-        placeholder={type === "equation" ? "3x + 7 = 22" : type === "number" ? "7" : "Enter a label"}
+      }}>{Object.entries(tamil ? objectTypesTa : objectTypes).map(([key, name]) => <option value={key} key={key}>{name}</option>)}</select></label>
+      <label>{t("Board label", "பலகையில் எழுதுவது")}<input required autoFocus maxLength={120} value={label}
+        placeholder={type === "equation" ? "3x + 7 = 22" : type === "number" ? "7" : t("Enter a label", "எழுத்தை உள்ளிடுங்கள்")}
         onChange={event => setLabel(event.target.value)}/></label>
-      <label>Spoken description <span className="ts-optional">(optional)</span><input maxLength={300} value={description}
-        placeholder="What should students hear when exploring this object?" onChange={event => setDescription(event.target.value)}/></label>
-      <details className="ts-geometry"><summary>Position and size</summary>
+      <label>{t("Spoken description", "பேசும் விளக்கம்")} <span className="ts-optional">{t("(optional)", "(விருப்பம்)")}</span><input maxLength={300} value={description}
+        placeholder={t("What should students hear when exploring this object?", "இந்தப் பொருளைப் பார்க்கும்போது மாணவர்கள் என்ன கேட்க வேண்டும்?")} onChange={event => setDescription(event.target.value)}/></label>
+      <details className="ts-geometry"><summary>{t("Position and size", "இடமும் அளவும்")}</summary>
         <div className="ts-coordinate-fields">
           {([
-            ["Left", x, setX, 0, 760 - width], ["Top", y, setY, 0, 360 - height],
-            ["Width", width, setWidth, 8, 760 - x], ["Height", height, setHeight, 8, 360 - y],
+            [t("Left", "இடது"), x, setX, 0, 760 - width], [t("Top", "மேல்"), y, setY, 0, 360 - height],
+            [t("Width", "அகலம்"), width, setWidth, 8, 760 - x], [t("Height", "உயரம்"), height, setHeight, 8, 360 - y],
           ] as const).map(([name, value, setter, min, max]) => <label key={name}>{name}<input type="number"
             required min={min} max={max} value={value} onChange={event => setter(Number(event.target.value))}/></label>)}
         </div>
       </details>
-      <footer><button type="button" className="ts-btn" onClick={close}>Cancel</button>
-        <button type="submit" className="ts-btn ts-primary" disabled={!label.trim()}>{initial ? "Save changes" : "Add to board"}</button></footer>
+      <footer><button type="button" className="ts-btn" onClick={close}>{t("Cancel", "ரத்துசெய்")}</button>
+        <button type="submit" className="ts-btn ts-primary" disabled={!label.trim()}>{initial ? t("Save changes", "மாற்றங்களைச் சேமி") : t("Add to board", "பலகையில் சேர்")}</button></footer>
     </form>
   </StudioDialog>;
 }

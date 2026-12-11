@@ -14,14 +14,16 @@ function Wave({ x, y, color = 'currentColor', scale = 1 }: WaveProps) {
   )
 }
 
-/** A chalkboard example of a spoken reference pointing to a specific vertex. */
-export function ChalkDiagram() {
+/** A chalkboard example of a spoken reference pointing to a specific vertex, with the teacher's words in either language. */
+export function ChalkDiagram({ tamil = false }: { tamil?: boolean }) {
+  const words = tamil ? '“இந்தக் கோணம்”' : '“this angle”'
   return (
     <svg
       className="chalk-diagram"
       viewBox="0 0 450 284"
       role="img"
-      aria-label="On a chalkboard, a teacher's words ‘this angle’ point to the right angle at B."
+      aria-label={tamil ? 'கரும்பலகையில், ஆசிரியர் சொன்ன ‘இந்தக் கோணம்’ என்ற சொற்கள் B முனையில் உள்ள செங்கோணத்தைச் சுட்டுகின்றன.'
+        : "On a chalkboard, a teacher's words ‘this angle’ point to the right angle at B."}
     >
       <defs>
         <pattern
@@ -100,10 +102,10 @@ export function ChalkDiagram() {
         strokeDasharray="4 4"
       />
       <g transform="translate(178 233) rotate(-2 60 16)">
-        <rect width="134" height="34" rx="8" fill="#224f46" stroke="#83b69a" />
+        <rect width={tamil ? 172 : 134} height="34" rx="8" fill="#224f46" stroke="#83b69a" />
         <Wave x={13} y={17} scale={0.45} color="#d5f5b5" />
-        <text x="40" y="22" fill="#e0f6ca" fontSize="15" fontFamily="Georgia,serif" fontStyle="italic">
-          “this angle”
+        <text x="40" y="22" fill="#e0f6ca" fontSize={tamil ? 13.5 : 15} fontFamily="Georgia,serif" fontStyle={tamil ? 'normal' : 'italic'}>
+          {words}
         </text>
       </g>
     </svg>

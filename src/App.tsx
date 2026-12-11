@@ -1,18 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Accessibility,
-  AudioLines,
   BarChart3,
   BookOpen,
-  Camera,
   Check,
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  Database,
   House,
   Languages,
-  Layers3,
   LoaderCircle,
   LogOut,
   Menu,
@@ -20,10 +16,7 @@ import {
   Mic,
   PanelLeft,
   Presentation,
-  ShieldCheck,
-  Sparkles,
   UploadCloud,
-  Volume2,
   X,
 } from 'lucide-react'
 import HomePage from './home/HomePage'
@@ -36,7 +29,7 @@ import { demoSchool, describeAccount, homeRoute, initials, roleName, type Accoun
 import LoginPage from './auth/LoginPage'
 import { useSession } from './auth/session'
 import { listDoubts, onDoubtsChanged } from './schoolApi'
-import { tutorStatus, type TutorStatus } from './videoApi'
+import { LanguageContext } from './i18n'
 
 /** Questions waiting for a teacher's answer, or answers a student has not seen yet. */
 function useDoubtCount(account: Account | null, route: string): number {
@@ -65,7 +58,7 @@ function useDoubtCount(account: Account | null, route: string): number {
   return count
 }
 
-type Panel = 'navigation' | 'accessibility' | 'status' | 'language' | 'guide' | 'profile' | null
+type Panel = 'navigation' | 'accessibility' | 'language' | 'guide' | 'profile' | null
 function hashRoute() {
   return window.location.hash.replace(/^#\/?/, '')
 }
@@ -87,11 +80,14 @@ function setPreference(key: string, value: string) {
 function Popup({
   title,
   close,
+  closeLabel,
   children,
   drawer = false,
 }: {
   title: string
   close: () => void
+  /** The close button's name, in the page language. */
+  closeLabel: string
   children: ReactNode
   drawer?: boolean
 }) {
@@ -122,7 +118,7 @@ function Popup({
     >
       <header>
         <h2>{title}</h2>
-        <button className="bare-icon" onClick={close} aria-label="Close dialog">
+        <button className="bare-icon" onClick={close} aria-label={closeLabel}>
           <X size={20} />
         </button>
       </header>
@@ -153,7 +149,6 @@ export default function App() {
   const isQuestions = area === 'questions'
   const isSchool = area === 'school'
   const isHome = !isLogin && !isReader && !isUpload && !isStudio && !isQuestions && !isSchool
-  const [ai, setAi] = useState<TutorStatus | null>(null)
   const session = useSession()
   const account = session.account
   const doubtCount = useDoubtCount(account, route)
@@ -214,7 +209,6 @@ export default function App() {
           if (!controller.signal.aborted) setHealth('offline')
         })
     void check()
-    tutorStatus().then(setAi).catch(() => setAi(null))
     const interval = window.setInterval(check, 30000)
     return () => {
       controller.abort()
@@ -229,13 +223,6 @@ export default function App() {
     await session.signOut()
     navigate(next)
   }
-  const healthLabel =
-    health === 'online'
-      ? t('System online', 'இணைப்பில் உள்ளது')
-      : health === 'offline'
-        ? t('Server offline', 'இணைப்பு இல்லை')
-        : t('Connecting', 'இணைக்கிறது')
-  const statusLabel = t('System status', 'செயல்பாட்டு நிலை')
   const navLink = (path: string, label: string, icon: ReactNode, active: boolean, badge?: { count: number; label: string }) => (
     <a
       href={'#/' + path}
@@ -273,62 +260,7 @@ export default function App() {
       </>
     )
   }
-  const capabilities = [
-    {
-      Icon: Database,
-      name: 'Lesson storage',
-      detail: health === 'online' ? 'Connected to the lesson server' : 'Waiting for the lesson server',
-      ready: health === 'online',
-    },
-    {
-      Icon: ShieldCheck,
-      name: 'Signed-in access',
-      detail: account ? 'The server checks every request against ' + account.name + '’s role.' : 'Sign in to open lessons.',
-      ready: Boolean(account),
-    },
-    {
-      Icon: Sparkles,
-      name: 'AI tutor',
-      detail: ai?.ai ? ai.provider + ' explains class videos (' + ai.model + ').' : 'Add a free GEMINI_API_KEY, an ANTHROPIC_API_KEY or an Ollama model on the server.',
-      ready: Boolean(ai?.ai),
-    },
-    {
-      Icon: AudioLines,
-      name: 'Class video transcription',
-      detail: ai ? 'Offline speech recognition with ' + ai.speech.split('/').pop() + '.' : 'Needs the full server (Docker or Node.js).',
-      ready: Boolean(ai),
-    },
-    {
-      Icon: Layers3,
-      name: 'Semantic binding',
-      detail: 'Local rules match speech, gestures and board history.',
-      ready: true,
-    },
-    {
-      Icon: Mic,
-      name: 'Voice input',
-      detail: 'Typed questions and explanations are always available.',
-      ready: 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window,
-    },
-    {
-      Icon: AudioLines,
-      name: 'Audio recording',
-      detail: 'Microphone permission is requested in Teacher Studio.',
-      ready: typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia,
-    },
-    {
-      Icon: Camera,
-      name: 'Classroom camera',
-      detail: 'Teacher Studio requests camera permission when you enable a preview.',
-      ready: !!navigator.mediaDevices?.getUserMedia,
-    },
-    {
-      Icon: Volume2,
-      name: 'Spoken responses',
-      detail: 'English and Tamil voices depend on this device.',
-      ready: 'speechSynthesis' in window,
-    },
-  ]
+  const closeLabel = t('Close dialog', 'மூடு')
   const accessibilityTitle = t('Accessibility', 'அணுகல் வசதிகள்')
 
   if (isHome) {
@@ -366,10 +298,10 @@ export default function App() {
           main.current?.focus()
         }}
       >
-        Skip to workspace
+        {t('Skip to workspace', 'பணியிடத்துக்குச் செல்')}
       </a>
       <aside className="app-sidebar">
-        <a href="#/" className="brand" aria-label="KuralVizhi AI home">
+        <a href="#/" className="brand" aria-label={t('KuralVizhi AI home', 'குரல்விழி முகப்பு')}>
           <img alt="" src="/mark.svg" />
           <span>
             <strong>
@@ -378,7 +310,7 @@ export default function App() {
             <small lang="ta">குரல்விழி</small>
           </span>
         </a>
-        <nav aria-label="Workspace navigation">{navigation()}</nav>
+        <nav aria-label={t('Workspace navigation', 'பணியிட வழிசெலுத்தல்')}>{navigation()}</nav>
         <div className="side-bottom">
           <button className="nav-link" onClick={() => setPanel('accessibility')}>
             <Accessibility />
@@ -402,7 +334,7 @@ export default function App() {
             <button
               className="bare-icon mobile-menu"
               onClick={() => setPanel('navigation')}
-              aria-label="Open navigation"
+              aria-label={t('Open navigation', 'வழிசெலுத்தலைத் திற')}
             >
               <Menu size={21} />
             </button>
@@ -411,18 +343,19 @@ export default function App() {
             <strong>{title}</strong>
           </div>
           <div className="top-actions">
-            <button
-              className={'system-button ' + health}
-              onClick={() => setPanel('status')}
-              aria-label={statusLabel + ', ' + healthLabel}
-            >
-              <i />
-              {healthLabel}
-            </button>
-            <span className="top-divider" />
+            {health === 'offline' && (
+              <>
+                <span className="system-button offline" role="status"
+                  title={t('KuralVizhi cannot reach its server. Check the connection.', 'குரல்விழியால் சேவையகத்தை அணுக முடியவில்லை. இணைப்பைச் சரிபார்க்கவும்.')}>
+                  <i />
+                  {t('Server offline', 'இணைப்பு இல்லை')}
+                </span>
+                <span className="top-divider" />
+              </>
+            )}
             <button
               className="lang-button"
-              aria-label="Choose workspace language"
+              aria-label={t('Choose workspace language', 'பணியிட மொழியைத் தேர்ந்தெடு')}
               onClick={() => setPanel('language')}
             >
               <Languages size={16} />
@@ -431,7 +364,7 @@ export default function App() {
             </button>
             <span className="top-divider" />
             {account && (
-              <button className="profile-button" onClick={() => setPanel('profile')} aria-label={t('Your account', 'உங்கள் கணக்கு') + ', ' + account.name}>
+              <button className="profile-button" onClick={() => setPanel('profile')} aria-label={t('Your account', 'உங்கள் கணக்கு') + ', ' + (tamil ? account.nameTa : account.name)}>
                 <span className="profile-avatar" style={{ background: account.color }} aria-hidden="true">{initials(account)}</span>
                 <span className="profile-name">{(tamil ? account.nameTa : account.name).split(' ')[0]}</span>
               </button>
@@ -439,6 +372,7 @@ export default function App() {
           </div>
         </header>
         <main id="workspace-main" ref={main} tabIndex={-1} className="workspace-main">
+          <LanguageContext.Provider value={language}>
           {forbidden && account ? (
             <section className="teachers-only">
               <h1>{forbidden === 'teacher' ? t('This page is for teachers', 'இந்தப் பக்கம் ஆசிரியர்களுக்கானது') : t('This page is for the principal', 'இந்தப் பக்கம் தலைமை ஆசிரியருக்கானது')}</h1>
@@ -453,21 +387,13 @@ export default function App() {
               </div>
             </section>
           ) : isSchool && account?.role === 'admin' ? (
-            <div lang="en">
-              <SchoolDashboard account={account} onOpenLesson={(id) => navigate('student/' + id)} />
-            </div>
+            <SchoolDashboard account={account} onOpenLesson={(id) => navigate('student/' + id)} />
           ) : isUpload && account?.role === 'teacher' ? (
-            <div lang="en">
-              <VideoUpload account={account} onOpenStudent={(id) => navigate('student/' + id)} onOpenQuestions={() => navigate('questions')} />
-            </div>
+            <VideoUpload account={account} onOpenStudent={(id) => navigate('student/' + id)} onOpenQuestions={() => navigate('questions')} />
           ) : isQuestions && account?.role === 'teacher' ? (
-            <div lang="en">
-              <QuestionQueue account={account} onOpenLesson={(id) => navigate('student/' + id)} />
-            </div>
+            <QuestionQueue account={account} onOpenLesson={(id) => navigate('student/' + id)} />
           ) : isStudio && account?.role === 'teacher' ? (
-            <div lang="en">
-              <TeacherStudio account={account} onOpenStudent={(id) => navigate('student/' + id)} />
-            </div>
+            <TeacherStudio account={account} onOpenStudent={(id) => navigate('student/' + id)} />
           ) : account ? (
             <StudentWorkspace
               account={account}
@@ -477,11 +403,12 @@ export default function App() {
               onSelectLesson={(id) => navigate(id ? 'student/' + id : 'library')}
             />
           ) : null}
+          </LanguageContext.Provider>
         </main>
       </div>
       {panel === 'navigation' && (
-        <Popup title="KuralVizhi AI" drawer close={() => setPanel(null)}>
-          <nav aria-label="Mobile workspace navigation">
+        <Popup title={t('KuralVizhi AI', 'குரல்விழி')} drawer close={() => setPanel(null)} closeLabel={closeLabel}>
+          <nav aria-label={t('Mobile workspace navigation', 'பணியிட வழிசெலுத்தல்')}>
             {navigation()}
             <button className="nav-link" onClick={() => setPanel('accessibility')}>
               <Accessibility />
@@ -491,7 +418,7 @@ export default function App() {
         </Popup>
       )}
       {panel === 'profile' && account && (
-        <Popup title={t('Your account', 'உங்கள் கணக்கு')} close={() => setPanel(null)}>
+        <Popup title={t('Your account', 'உங்கள் கணக்கு')} close={() => setPanel(null)} closeLabel={closeLabel}>
           <div className="popup-body profile-body">
             <div className="profile-card">
               <span className="profile-avatar large" style={{ background: account.color }} aria-hidden="true">{initials(account)}</span>
@@ -513,12 +440,12 @@ export default function App() {
         </Popup>
       )}
       {panel === 'language' && (
-        <Popup title={t('Workspace language', 'பணியிட மொழி')} close={() => setPanel(null)}>
+        <Popup title={t('Workspace language', 'பணியிட மொழி')} close={() => setPanel(null)} closeLabel={closeLabel}>
           <div className="popup-body">
             <p>
               {t(
-                'Choose the language for navigation, demo questions and lesson playback.',
-                'வழிசெலுத்தல், மாதிரிக் கேள்விகள் மற்றும் பாடங்களுக்கு மொழியைத் தேர்ந்தெடுக்கவும்.',
+                'Choose the language for the whole workspace: every page, lesson and spoken answer.',
+                'முழுப் பணியிடத்துக்கும் மொழியைத் தேர்ந்தெடுங்கள்: ஒவ்வொரு பக்கமும், பாடமும், குரல் பதிலும் அந்த மொழியில் இருக்கும்.',
               )}
             </p>
             {(['en', 'ta'] as const).map((lang) => (
@@ -539,7 +466,7 @@ export default function App() {
         </Popup>
       )}
       {panel === 'accessibility' && (
-        <Popup title={accessibilityTitle} close={() => setPanel(null)}>
+        <Popup title={accessibilityTitle} close={() => setPanel(null)} closeLabel={closeLabel}>
           <div className="popup-body">
             <label className="setting-row">
               <span>
@@ -579,66 +506,55 @@ export default function App() {
           </div>
         </Popup>
       )}
-      {panel === 'status' && (
-        <Popup title={statusLabel} close={() => setPanel(null)}>
-          <div className="popup-body capability-list" lang="en">
-            {capabilities.map(({ Icon, name, detail, ready }) => (
-              <div key={name} className="capability">
-                <Icon size={20} />
-                <span>
-                  <strong>{name}</strong>
-                  <small>{detail}</small>
-                </span>
-                <b className={ready ? 'ready' : ''}>{ready ? 'Available' : 'Unavailable'}</b>
-              </div>
-            ))}
-          </div>
-        </Popup>
-      )}
       {panel === 'guide' && account && (
-        <Popup title={t('How it works', 'செயல்முறை')} close={() => setPanel(null)}>
-          <div className="popup-body guide" lang="en">
+        <Popup title={t('How it works', 'செயல்முறை')} close={() => setPanel(null)} closeLabel={closeLabel}>
+          <div className="popup-body guide">
             <p>
-              A teacher brings a class into KuralVizhi in one of two ways. Every student in that class can then talk to it: ask in
-              Tamil or English, hear a patient explanation, and go back to the moment the teacher explained it.
+              {t('A teacher brings a class into KuralVizhi in one of two ways. Every student in that class can then talk to it: ask in Tamil or English, hear a patient explanation, and go back to the moment the teacher explained it.',
+                'ஆசிரியர் ஒரு வகுப்பைக் குரல்விழியில் இரண்டு வழிகளில் சேர்க்கலாம். பிறகு அந்த வகுப்பின் ஒவ்வொரு மாணவரும் அதனுடன் பேசலாம்: தமிழிலோ ஆங்கிலத்திலோ கேட்கலாம், பொறுமையான விளக்கத்தைக் கேட்கலாம், ஆசிரியர் அதை விளக்கிய தருணத்துக்கே திரும்பிச் செல்லலாம்.')}
             </p>
             <div>
               <UploadCloud />
               <span>
-                <strong>Upload a class video</strong>
-                <small>Teachers file each video under one of their subjects and classes. KuralVizhi captures each new board, transcribes the teacher offline, and builds study notes with AI.</small>
+                <strong>{t('Upload a class video', 'வகுப்பு வீடியோவைப் பதிவேற்றுங்கள்')}</strong>
+                <small>{t('Teachers file each video under one of their subjects and classes. KuralVizhi captures each new board, transcribes the teacher offline, and builds study notes with AI.',
+                  'ஆசிரியர்கள் ஒவ்வொரு வீடியோவையும் தங்கள் பாடங்களில் ஒன்றின் கீழும் வகுப்புகளில் ஒன்றின் கீழும் சேர்க்கிறார்கள். குரல்விழி ஒவ்வொரு புதிய பலகையையும் படமாக வைத்துக்கொள்கிறது, ஆசிரியரின் பேச்சை இணையம் இல்லாமலே எழுத்தாக்குகிறது, AI மூலம் பாடக் குறிப்புகளை எழுதுகிறது.')}</small>
               </span>
             </div>
             <div>
               <Presentation />
               <span>
-                <strong>Or teach on the KuralVizhi board</strong>
-                <small>In Teacher Studio, press Voice and teach. Maths you say is written on the board, and each explanation is saved with your voice and linked to the board.</small>
+                <strong>{t('Or teach on the KuralVizhi board', 'அல்லது குரல்விழிப் பலகையில் கற்பியுங்கள்')}</strong>
+                <small>{t('In Teacher Studio, press Voice and teach. Maths you say is written on the board, and each explanation is saved with your voice and linked to the board.',
+                  'ஆசிரியர் அரங்கில் ‘குரல்’ பொத்தானை அழுத்திக் கற்பியுங்கள். நீங்கள் சொல்லும் கணக்கு பலகையில் எழுதப்படும். ஒவ்வொரு விளக்கமும் உங்கள் குரலுடன் சேமிக்கப்பட்டு, பலகையுடன் இணைக்கப்படும்.')}</small>
               </span>
             </div>
             <div>
               <Mic />
               <span>
-                <strong>Ask aloud</strong>
-                <small>Students see their own class’s lessons by subject. Pausing a video opens the microphone, and “play it” replays the teacher’s explanation.</small>
+                <strong>{t('Ask aloud', 'குரலில் கேளுங்கள்')}</strong>
+                <small>{t('Students see their own class’s lessons by subject. Pausing a video opens the microphone, and “play it” replays the teacher’s explanation.',
+                  'மாணவர்கள் தங்கள் வகுப்பின் பாடங்களைப் பாடவாரியாகப் பார்க்கிறார்கள். வீடியோவை நிறுத்தினால் மைக்ரோஃபோன் திறக்கும்; “காட்டு” என்று சொன்னால் ஆசிரியரின் விளக்கம் மீண்டும் ஓடும்.')}</small>
               </span>
             </div>
             <div>
               <MessageCircleQuestion />
               <span>
-                <strong>Nothing is left unexplained</strong>
-                <small>KuralVizhi explains the steps a teacher skipped and the questions a lesson does not answer, and says the explanation is its own. The question reaches the teacher, who can confirm it or answer in their own words.</small>
+                <strong>{t('Nothing is left unexplained', 'எதுவும் விளக்கப்படாமல் விடுபடாது')}</strong>
+                <small>{t('KuralVizhi explains the steps a teacher skipped and the questions a lesson does not answer, and says the explanation is its own. The question reaches the teacher, who can confirm it or answer in their own words.',
+                  'ஆசிரியர் விட்ட படிகளையும், பாடம் பதில் சொல்லாத கேள்விகளையும் குரல்விழி விளக்கி, அது தன் சொந்த விளக்கம் என்றும் சொல்கிறது. கேள்வி ஆசிரியரையும் சென்றடைகிறது; அவர் அந்த விளக்கத்தை உறுதிசெய்யலாம், அல்லது தம் சொற்களில் பதில் சொல்லலாம்.')}</small>
               </span>
             </div>
             <div>
               <BarChart3 />
               <span>
-                <strong>See who is learning</strong>
-                <small>The principal sees every class, teacher and student, who has watched each lesson and what students asked, and adds or removes people.</small>
+                <strong>{t('See who is learning', 'யார் கற்கிறார்கள் என்று பாருங்கள்')}</strong>
+                <small>{t('The principal sees every class, teacher and student, who has watched each lesson and what students asked, and adds or removes people.',
+                  'தலைமை ஆசிரியர் எல்லா வகுப்புகளையும் ஆசிரியர்களையும் மாணவர்களையும், ஒவ்வொரு பாடத்தையும் யார் பார்த்தார்கள், மாணவர்கள் என்ன கேட்டார்கள் என்பதையும் பார்க்கிறார்; ஆசிரியர்களையும் மாணவர்களையும் சேர்க்கவும் நீக்கவும் முடியும்.')}</small>
               </span>
             </div>
             <button className="dialog-primary" onClick={() => navigate(homeRoute(account))}>
-              Go to my workspace
+              {t('Go to my workspace', 'என் பணியிடத்துக்குச் செல்')}
             </button>
           </div>
         </Popup>

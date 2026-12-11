@@ -121,6 +121,11 @@
 .sd-teachers td, .sd-students td { white-space: nowrap; }
 .sd-teachers :is(th, td) { padding-inline: 10px; }
 .sd-teachers td.sd-wrap { white-space: normal; min-width: 6.5rem; }
+/* Tamil words are longer, so in Tamil the column headings and the teachers' and students' cells may wrap. */
+html[lang="ta"] .sd-table thead th { white-space: normal; min-width: 4.5rem; }
+html[lang="ta"] :is(.sd-teachers, .sd-students) td { white-space: normal; }
+html[lang="ta"] .sd-teachers :is(th, td) { padding-inline: 6px; }
+html[lang="ta"] .sd-teachers td.sd-wrap { min-width: 6rem; }
 .sd-form-grid label { align-content: start; }
 .sd-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .sd-tag { display: inline-flex; align-items: center; padding: 2px 9px; border: 1px solid var(--sd-line); border-radius: 999px; font-size: .78rem; font-weight: 650; white-space: nowrap; }

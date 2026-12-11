@@ -3,6 +3,8 @@ import { AlertTriangle, CheckCircle2, Clock3, Eye, LoaderCircle, MessageCircleQu
 import { clock, doubtGroupKey, gradeName, subjectName, type DoubtView, type Language } from '../core'
 import type { Teacher } from '../auth/accounts'
 import { answerDoubts, closeDoubts, doubtsChanged, listDoubts } from '../schoolApi'
+import { localMessage, problemText, useWords } from '../i18n'
+import { demoTitle } from '../student/tamilDemo'
 import './questions.css'
 
 /** The same question about the same lesson, from one or more students. Teachers answer it once. */
@@ -13,10 +15,14 @@ interface Group {
   latestAt: string
 }
 
-const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
-function ago(iso: string, now = Date.now()): string {
+const relativeFormats = {
+  en: new Intl.RelativeTimeFormat('en', { numeric: 'auto' }),
+  ta: new Intl.RelativeTimeFormat('ta', { numeric: 'auto' }),
+}
+function ago(iso: string, tamil: boolean, now = Date.now()): string {
+  const relativeFormat = relativeFormats[tamil ? 'ta' : 'en']
   const minutes = Math.round((Date.parse(iso) - now) / 60000)
-  if (Math.abs(minutes) < 1) return 'Just now'
+  if (Math.abs(minutes) < 1) return tamil ? 'இப்போது' : 'Just now'
   if (Math.abs(minutes) < 60) return relativeFormat.format(minutes, 'minute')
   const hours = Math.round(minutes / 60)
   if (Math.abs(hours) < 24) return relativeFormat.format(hours, 'hour')
@@ -35,9 +41,10 @@ function groups(doubts: DoubtView[]): Group[] {
   }).sort((a, b) => b.latestAt.localeCompare(a.latestAt))
 }
 
-/** "Karthik M", "Karthik M and Sneha J", or "Karthik M, Sneha J and 2 others". */
-function askedBy(doubts: DoubtView[]): string {
-  const names = [...new Set(doubts.map((doubt) => doubt.studentName))]
+/** "Karthik M", "Karthik M and Sneha J", or "Karthik M, Sneha J and 2 others", in either language. */
+function askedBy(doubts: DoubtView[], tamil: boolean): string {
+  const names = [...new Set(doubts.map((doubt) => (tamil ? doubt.studentNameTa : doubt.studentName)))]
+  if (tamil) return names.length <= 2 ? names.join(', ') : `${names.slice(0, 2).join(', ')}, இன்னும் ${names.length - 2} பேர்`
   if (names.length <= 2) return names.join(' and ')
   return `${names.slice(0, 2).join(', ')} and ${names.length - 2} ${names.length === 3 ? 'other' : 'others'}`
 }
@@ -105,6 +112,7 @@ function useDictation() {
 
 /** Students' questions that their lesson could not answer, or that they sent to the teacher. */
 export default function QuestionQueue({ account, onOpenLesson }: { account: Teacher; onOpenLesson: (id: string) => void }) {
+  const { t, tamil } = useWords()
   const [doubts, setDoubts] = useState<DoubtView[] | null>(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<'open' | 'settled'>('open')
@@ -116,7 +124,7 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
 
   function load() {
     listDoubts().then((items) => { setDoubts(items); setError('') })
-      .catch((problem) => setError(problem instanceof Error ? problem.message : 'Questions could not be loaded.'))
+      .catch((problem) => setError(problemText(problem, t('Questions could not be loaded.', 'கேள்விகளை ஏற்ற முடியவில்லை.'), tamil)))
   }
 
   useEffect(() => {
@@ -133,8 +141,8 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
 
   if (!doubts) {
     return error
-      ? <div className="qq-state" role="alert"><AlertTriangle size={20} />{error}<button type="button" className="qq-button" onClick={load}><RefreshCw size={15} />Try again</button></div>
-      : <div className="qq-state" role="status"><LoaderCircle size={20} className="qq-spin" />Loading student questions…</div>
+      ? <div className="qq-state" role="alert"><AlertTriangle size={20} />{error}<button type="button" className="qq-button" onClick={load}><RefreshCw size={15} />{t('Try again', 'மீண்டும் முயல்')}</button></div>
+      : <div className="qq-state" role="status"><LoaderCircle size={20} className="qq-spin" />{t('Loading student questions…', 'மாணவர் கேள்விகளை ஏற்றுகிறது…')}</div>
   }
 
   const waiting = groups(doubts.filter((doubt) => doubt.status === 'open'))
@@ -163,13 +171,15 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
       setDoubts((items) => items && items.map((doubt) => byId.get(doubt.id) ?? doubt))
       setDrafts(({ [group.key]: _done, ...rest }) => rest)
       setEditing(null)
-      const people = group.doubts.length === 1 ? group.first.studentName : `${group.doubts.length} students`
-      setNotice(action === 'answer' ? `Answer sent. ${people} can now read and hear it.`
-        : action === 'confirm' ? `Confirmed. ${people} will see that you checked KuralVizhi's explanation.`
-          : `Closed the question. ${people} will see that you closed it.`)
+      const one = group.doubts.length === 1
+      const people = one ? group.first.studentName : `${group.doubts.length} students`
+      const peopleTa = one ? group.first.studentNameTa : `${group.doubts.length} மாணவர்களும்`
+      setNotice(action === 'answer' ? t(`Answer sent. ${people} can now read and hear it.`, `பதில் அனுப்பப்பட்டது. ${peopleTa} இப்போது அதைப் படிக்கலாம், கேட்கலாம்.`)
+        : action === 'confirm' ? t(`Confirmed. ${people} will see that you checked KuralVizhi's explanation.`, `உறுதிசெய்யப்பட்டது. குரல்விழியின் விளக்கத்தை நீங்கள் சரிபார்த்ததை ${peopleTa} பார்க்கலாம்.`)
+          : t(`Closed the question. ${people} will see that you closed it.`, `கேள்வி மூடப்பட்டது. நீங்கள் அதை மூடியதை ${peopleTa} பார்க்கலாம்.`))
       doubtsChanged()
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'The change could not be saved.')
+      setError(problemText(problem, t('The change could not be saved.', 'மாற்றத்தைச் சேமிக்க முடியவில்லை.'), tamil))
     } finally {
       setBusy(null)
     }
@@ -179,32 +189,33 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
     <section className="qq-page" aria-labelledby="qq-title">
       <header className="qq-head">
         <div>
-          <span className="qq-kicker"><MessageCircleQuestion size={14} />Teacher · Student questions</span>
-          <h1 id="qq-title">Student questions</h1>
+          <span className="qq-kicker"><MessageCircleQuestion size={14} />{t('Teacher · Student questions', 'ஆசிரியர் · மாணவர் கேள்விகள்')}</span>
+          <h1 id="qq-title">{t('Student questions', 'மாணவர் கேள்விகள்')}</h1>
           <p>
-            Questions your students asked in {account.subjects.map((id) => subjectName(id)).join(', ')} that their lesson could not answer,
-            or that they chose to send to you. Answer once, and every student who asked can read it and hear it read aloud.
+            {t(`Questions your students asked in ${account.subjects.map((id) => subjectName(id)).join(', ')} that their lesson could not answer, or that they chose to send to you. Answer once, and every student who asked can read it and hear it read aloud.`,
+              `${account.subjects.map((id) => subjectName(id, true)).join(', ')} பாடங்களில் உங்கள் மாணவர்கள் கேட்டு, பாடம் பதில் சொல்ல முடியாத கேள்விகளும், அவர்கள் உங்களுக்கு அனுப்பிய கேள்விகளும். ஒருமுறை பதில் சொன்னால், கேட்ட ஒவ்வொரு மாணவரும் அதைப் படிக்கலாம், உரக்கக் கேட்கலாம்.`)}
           </p>
         </div>
-        <button type="button" className="qq-button" onClick={load}><RefreshCw size={15} />Refresh</button>
+        <button type="button" className="qq-button" onClick={load}><RefreshCw size={15} />{t('Refresh', 'புதுப்பி')}</button>
       </header>
 
-      <div className="qq-tabs" role="tablist" aria-label="Questions">
+      <div className="qq-tabs" role="tablist" aria-label={t('Questions', 'கேள்விகள்')}>
         <button type="button" role="tab" id="qq-tab-open" aria-selected={tab === 'open'} aria-controls="qq-panel" onClick={() => { setTab('open'); setEditing(null) }}>
-          Waiting<span>{waiting.length}</span>
+          {t('Waiting', 'காத்திருப்பவை')}<span>{waiting.length}</span>
         </button>
         <button type="button" role="tab" id="qq-tab-settled" aria-selected={tab === 'settled'} aria-controls="qq-panel" onClick={() => { setTab('settled'); setEditing(null) }}>
-          Answered<span>{settled.length}</span>
+          {t('Answered', 'பதில் அளித்தவை')}<span>{settled.length}</span>
         </button>
       </div>
       {notice && <p className="qq-notice" role="status"><CheckCircle2 size={16} />{notice}</p>}
       {error && <p className="qq-error" role="alert">{error}</p>}
-      {dictation.problem && <p className="qq-error" role="alert">{dictation.problem}</p>}
+      {dictation.problem && <p className="qq-error" role="alert">{localMessage(dictation.problem, tamil)}</p>}
 
       <div id="qq-panel" role="tabpanel" aria-labelledby={'qq-tab-' + tab} className="qq-list">
         {shown.length === 0 && (
           <p className="qq-empty">
-            {tab === 'open' ? 'No questions are waiting. When a lesson cannot answer a student, their question appears here.' : 'Questions you answer or close appear here.'}
+            {tab === 'open' ? t('No questions are waiting. When a lesson cannot answer a student, their question appears here.', 'எந்தக் கேள்வியும் காத்திருக்கவில்லை. பாடம் ஒரு மாணவருக்குப் பதில் சொல்ல முடியாதபோது, அந்தக் கேள்வி இங்கே தோன்றும்.')
+              : t('Questions you answer or close appear here.', 'நீங்கள் பதில் சொன்ன அல்லது மூடிய கேள்விகள் இங்கே தோன்றும்.')}
           </p>
         )}
         {shown.map((group) => {
@@ -218,26 +229,27 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
           return (
             <article key={group.key} className={'qq-card' + (open ? '' : ' qq-settled')} aria-labelledby={'qq-q-' + first.id}>
               <div className="qq-meta">
-                <span className="qq-lesson">{first.lessonKind === 'video' ? <Video size={14} /> : <MessageCircleQuestion size={14} />}{first.lessonTitle}</span>
-                <span>{gradeName(first.grade)} · {subjectName(first.subjectId)}</span>
-                {first.atMs !== undefined && <span><Clock3 size={13} />at {clock(first.atMs)}{first.lessonKind === 'video' ? ' in the video' : ' in the lesson'}</span>}
+                <span className="qq-lesson">{first.lessonKind === 'video' ? <Video size={14} /> : <MessageCircleQuestion size={14} />}{demoTitle({ id: first.lessonId, title: first.lessonTitle }, tamil)}</span>
+                <span>{gradeName(first.grade, tamil)} · {subjectName(first.subjectId, tamil)}</span>
+                {first.atMs !== undefined && <span><Clock3 size={13} />{t(`at ${clock(first.atMs)}${first.lessonKind === 'video' ? ' in the video' : ' in the lesson'}`,
+                  `${first.lessonKind === 'video' ? 'வீடியோவில்' : 'பாடத்தில்'} ${clock(first.atMs)}-இல்`)}</span>}
               </div>
               <h2 id={'qq-q-' + first.id} lang={first.language}>“{first.question}”</h2>
               <p className="qq-who">
                 <Users size={14} />
-                {group.doubts.length > 1 ? `${group.doubts.length} students asked: ` : 'Asked by '}{askedBy(group.doubts)}
-                {' · '}{ago(group.latestAt)}
-                {first.reason === 'unanswered' && <span className="qq-tag">The lesson had no answer</span>}
-                {first.reason === 'student' && <span className="qq-tag">Sent by the student</span>}
-                {first.aiAnswer && <span className="qq-tag qq-tag-ai">KuralVizhi explained it</span>}
+                {group.doubts.length > 1 ? t(`${group.doubts.length} students asked: `, `${group.doubts.length} மாணவர்கள் கேட்டனர்: `) : t('Asked by ', 'கேட்டவர்: ')}{askedBy(group.doubts, tamil)}
+                {' · '}{ago(group.latestAt, tamil)}
+                {first.reason === 'unanswered' && <span className="qq-tag">{t('The lesson had no answer', 'பாடத்தில் பதில் இல்லை')}</span>}
+                {first.reason === 'student' && <span className="qq-tag">{t('Sent by the student', 'மாணவர் அனுப்பியது')}</span>}
+                {first.aiAnswer && <span className="qq-tag qq-tag-ai">{t('KuralVizhi explained it', 'குரல்விழி விளக்கியது')}</span>}
               </p>
 
               {open && first.aiAnswer && (
                 <div className="qq-ai">
-                  <span className="qq-label">KuralVizhi told {group.doubts.length > 1 ? 'the students' : 'the student'}:</span>
+                  <span className="qq-label">{group.doubts.length > 1 ? t('KuralVizhi told the students:', 'குரல்விழி மாணவர்களுக்குச் சொன்னது:') : t('KuralVizhi told the student:', 'குரல்விழி மாணவருக்குச் சொன்னது:')}</span>
                   <p lang={/[஀-௿]/u.test(first.aiAnswer) ? 'ta' : 'en'}>{first.aiAnswer}</p>
                   <button type="button" className="qq-button qq-confirm" disabled={busy !== null} onClick={() => void act(group, 'confirm', first.aiAnswer)}>
-                    <CheckCircle2 size={15} />KuralVizhi's explanation is right
+                    <CheckCircle2 size={15} />{t("KuralVizhi's explanation is right", 'குரல்விழியின் விளக்கம் சரி')}
                   </button>
                 </div>
               )}
@@ -245,14 +257,18 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
               {!open && !changing && (
                 <div className="qq-answer">
                   {first.status === 'answered' ? <>
-                    <span className="qq-label">{first.confirmed ? (first.teacherId === account.id ? 'You confirmed KuralVizhi\'s explanation' : `${first.teacherName ?? 'Another teacher'} confirmed KuralVizhi's explanation`)
-                      : first.teacherId === account.id ? 'Your answer' : `Answer from ${first.teacherName ?? 'another teacher'}`}{first.answeredAt ? ' · ' + ago(first.answeredAt) : ''}</span>
+                    <span className="qq-label">{first.confirmed
+                      ? (first.teacherId === account.id ? t("You confirmed KuralVizhi's explanation", 'குரல்விழியின் விளக்கத்தை நீங்கள் உறுதிசெய்தீர்கள்')
+                        : t(`${first.teacherName ?? 'Another teacher'} confirmed KuralVizhi's explanation`, `${first.teacherNameTa ?? 'வேறொரு ஆசிரியர்'} குரல்விழியின் விளக்கத்தை உறுதிசெய்தார்`))
+                      : first.teacherId === account.id ? t('Your answer', 'உங்கள் பதில்') : t(`Answer from ${first.teacherName ?? 'another teacher'}`, `${first.teacherNameTa ?? 'வேறொரு ஆசிரியர்'} அளித்த பதில்`)}{first.answeredAt ? ' · ' + ago(first.answeredAt, tamil) : ''}</span>
                     <p lang={/[஀-௿]/u.test(first.answer ?? '') ? 'ta' : 'en'}>{first.answer}</p>
-                    <span className="qq-seen"><Eye size={14} />{seen === group.doubts.length ? (group.doubts.length === 1 ? 'Seen by the student' : 'Seen by every student who asked') : `Seen by ${seen} of ${group.doubts.length}`}</span>
-                  </> : <span className="qq-label">Closed without an answer{first.answeredAt ? ' · ' + ago(first.answeredAt) : ''}</span>}
+                    <span className="qq-seen"><Eye size={14} />{seen === group.doubts.length
+                      ? (group.doubts.length === 1 ? t('Seen by the student', 'மாணவர் பார்த்துவிட்டார்') : t('Seen by every student who asked', 'கேட்ட எல்லா மாணவர்களும் பார்த்துவிட்டனர்'))
+                      : t(`Seen by ${seen} of ${group.doubts.length}`, `${group.doubts.length} பேரில் ${seen} பேர் பார்த்துள்ளனர்`)}</span>
+                  </> : <span className="qq-label">{t('Closed without an answer', 'பதில் இல்லாமல் மூடப்பட்டது')}{first.answeredAt ? ' · ' + ago(first.answeredAt, tamil) : ''}</span>}
                   <div className="qq-actions">
                     <button type="button" className="qq-button" onClick={() => { setEditing(group.key); setDraft(group.key, first.answer ?? '') }}>
-                      {first.status === 'answered' ? 'Change answer' : 'Answer it now'}
+                      {first.status === 'answered' ? t('Change answer', 'பதிலை மாற்று') : t('Answer it now', 'இப்போது பதில் சொல்லுங்கள்')}
                     </button>
                   </div>
                 </div>
@@ -262,36 +278,37 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                 <form className="qq-form" onSubmit={(event) => { event.preventDefault(); if (draft.trim()) void act(group, 'answer', draft) }}>
                   {previous?.answer && !draft && (
                     <div className="qq-previous">
-                      <span>You answered this question before:</span>
+                      <span>{t('You answered this question before:', 'இந்தக் கேள்விக்கு முன்பே நீங்கள் பதில் சொல்லியிருக்கிறீர்கள்:')}</span>
                       <p>{previous.answer}</p>
                       <button type="button" className="qq-button" disabled={busy !== null} onClick={() => void act(group, 'answer', previous.answer!)}>
-                        <Send size={14} />Send the same answer
+                        <Send size={14} />{t('Send the same answer', 'அதே பதிலை அனுப்பு')}
                       </button>
                     </div>
                   )}
-                  <label htmlFor={fieldId}>{open && first.aiAnswer ? 'Or write your own answer' : 'Your answer'}</label>
+                  <label htmlFor={fieldId}>{open && first.aiAnswer ? t('Or write your own answer', 'அல்லது உங்கள் சொந்தப் பதிலை எழுதுங்கள்') : t('Your answer', 'உங்கள் பதில்')}</label>
                   <textarea id={fieldId} rows={3} maxLength={2000} value={draft} disabled={busy === group.key}
-                    placeholder={first.language === 'ta' ? 'Answer in Tamil or English. Students hear it read aloud.' : 'Write a short, clear answer. Students hear it read aloud.'}
+                    placeholder={first.language === 'ta' ? t('Answer in Tamil or English. Students hear it read aloud.', 'தமிழிலோ ஆங்கிலத்திலோ பதில் சொல்லுங்கள். மாணவர்கள் அதை உரக்கக் கேட்பார்கள்.')
+                      : t('Write a short, clear answer. Students hear it read aloud.', 'சுருக்கமான, தெளிவான பதிலை எழுதுங்கள். மாணவர்கள் அதை உரக்கக் கேட்பார்கள்.')}
                     onChange={(event) => setDraft(group.key, event.target.value)} />
                   <div className="qq-actions">
                     <button type="submit" className="qq-primary" disabled={!draft.trim() || busy !== null}>
                       {busy === group.key ? <LoaderCircle size={15} className="qq-spin" /> : <Send size={15} />}
-                      {group.doubts.length > 1 ? `Send to all ${group.doubts.length}` : 'Send answer'}
+                      {group.doubts.length > 1 ? t(`Send to all ${group.doubts.length}`, `${group.doubts.length} பேருக்கும் அனுப்பு`) : t('Send answer', 'பதிலை அனுப்பு')}
                     </button>
                     {dictation.available && (dictation.listening === group.key
-                      ? <button type="button" className="qq-button qq-live" onClick={dictation.stop}><Square size={13} />Stop speaking</button>
+                      ? <button type="button" className="qq-button qq-live" onClick={dictation.stop}><Square size={13} />{t('Stop speaking', 'பேசுவதை நிறுத்து')}</button>
                       : <button type="button" className="qq-button" disabled={busy !== null || dictation.listening !== null}
                         onClick={() => dictation.start(group.key, first.language, (text) => setDrafts((items) => {
                           const before = (items[group.key] ?? draftFor(group)).trim()
                           return { ...items, [group.key]: before ? before + ' ' + text : text }
                         }))}>
-                        <Mic size={15} />Speak answer
+                        <Mic size={15} />{t('Speak answer', 'பதிலைப் பேசுங்கள்')}
                       </button>)}
                     {open && <button type="button" className="qq-button qq-quiet" disabled={busy !== null} onClick={() => void act(group, 'close')}>
-                      <X size={15} />Close without answering
+                      <X size={15} />{t('Close without answering', 'பதில் சொல்லாமல் மூடு')}
                     </button>}
-                    {changing && <button type="button" className="qq-button qq-quiet" onClick={() => { setEditing(null); setDrafts(({ [group.key]: _gone, ...rest }) => rest) }}>Cancel</button>}
-                    <button type="button" className="qq-link" onClick={() => onOpenLesson(first.lessonId)}>Open the lesson</button>
+                    {changing && <button type="button" className="qq-button qq-quiet" onClick={() => { setEditing(null); setDrafts(({ [group.key]: _gone, ...rest }) => rest) }}>{t('Cancel', 'ரத்துசெய்')}</button>}
+                    <button type="button" className="qq-link" onClick={() => onOpenLesson(first.lessonId)}>{t('Open the lesson', 'பாடத்தைத் திற')}</button>
                   </div>
                 </form>
               )}

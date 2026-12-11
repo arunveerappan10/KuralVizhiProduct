@@ -1,0 +1,270 @@
+// Everyone who chooses Tamil sees Tamil everywhere: a student, a teacher and the principal open every page, panel and
+// dialog they can reach, and each is checked for English words. Allowed are brand and product names, file formats,
+// maths, the few English words used as they are in Tamil, and content marked as English, such as a student's own
+// English question.
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
+const base = new URL(process.env.TEST_BASE_URL || 'http://localhost:3000')
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname), 'Use a local test server')
+const browser = await chromium.launch()
+const errors = []
+
+// Words kept in English in the Tamil interface: the product's name, names of other products and file formats, the PIN,
+// the language choice "English", and keyboard keys. Names with digits, dots, dashes or underscores, such as Node.js,
+// .env or GEMINI_API_KEY, single letters, and triangle vertices such as ABC are allowed too.
+const allowed = new Set(['KuralVizhi', 'AI', 'PIN', 'English', 'Tab', 'Enter', 'Gemini', 'Ollama', 'Docker', 'Claude', 'WebM', 'MOV', 'MKV', 'MiB', 'KiB', 'MB'])
+const englishWords = (text) => (text.replace(/\bhttps?:\/\/\S+/gu, ' ').match(/\.?[A-Za-z][\w.-]*/gu) ?? [])
+  .filter((word) => word.length > 1 && !/[\d._-]/u.test(word) && !allowed.has(word) && !/^[A-C]{2,3}$/u.test(word))
+
+const problems = []
+const checked = []
+/** Every visible text, label, title and placeholder on the page, including words drawn on boards. */
+async function check(page, where) {
+  checked.push(where)
+  const texts = await page.evaluate(() => {
+    const out = []
+    const visible = (el) => el.checkVisibility({ checkVisibilityCSS: true })
+    // Content marked as English, such as a student's English question, may stay English. A marked element that holds
+    // controls or headings is part of the interface, so it is checked.
+    const englishContent = (el) => {
+      const marked = el.closest('[lang]')
+      return marked?.getAttribute('lang') === 'en' && !marked.querySelector('button, a, input, select, textarea, label, h1, h2, h3')
+    }
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement
+      const text = node.textContent.replace(/\s+/g, ' ').trim()
+      // Avatars show a person's initials.
+      if (text && el && !el.closest('script, style, [class*="avatar"]') && visible(el) && !englishContent(el)) out.push(text)
+    }
+    for (const el of document.querySelectorAll('[aria-label], [title], [placeholder], img[alt]')) {
+      if (!visible(el) || englishContent(el)) continue
+      for (const name of ['aria-label', 'title', 'placeholder', 'alt']) if (el.getAttribute(name)) out.push(el.getAttribute(name))
+    }
+    return out
+  })
+  for (const text of texts) {
+    const words = englishWords(text)
+    if (words.length) problems.push(`${where}: ${words.join(', ')} in “${text}”`)
+  }
+}
+
+const settle = (page, ms = 800) => page.waitForTimeout(ms)
+const url = (route) => new URL('/#/' + route, base).href
+/** A new browser window for one person, signed in from the sign-in page as a sample account. */
+async function open(role, button) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  page.setDefaultTimeout(10000)
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(url('login/' + role))
+  await page.getByRole('button', { name: button, exact: true }).click()
+  await page.locator('.app-shell').waitFor()
+  return page
+}
+/** Switches the workspace to Tamil from the language panel. */
+async function chooseTamil(page) {
+  await page.locator('.lang-button').click()
+  await page.locator('dialog[open]').getByRole('button', { name: 'தமிழ்' }).click()
+  await page.locator('dialog[open]').waitFor({ state: 'detached' })
+}
+/** Opens a dialog, checks it, and closes it with its own button. */
+async function checkDialog(page, where, openIt, closeName = 'மூடு') {
+  await openIt()
+  const dialog = page.locator('dialog[open]').last()
+  await dialog.waitFor()
+  await settle(page, 300)
+  await check(page, where)
+  await dialog.getByRole('button', { name: closeName, exact: true }).first().click()
+}
+
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  page.setDefaultTimeout(10000)
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto(base.href)
+  await page.locator('.home-language').getByRole('button', { name: 'தமிழ்' }).click()
+  await page.getByRole('heading', { name: 'செயல்முறை', exact: true }).waitFor()
+  await check(page, 'home page')
+  await page.goto(url('login/student'))
+  await page.getByLabel('கைபேசி எண்').fill('9000000205')
+  await page.getByLabel('PIN எண்', { exact: true }).fill('000000')
+  await page.getByRole('button', { name: 'உள்நுழை', exact: true }).click()
+  await page.getByRole('alert').waitFor()
+  await check(page, 'sign-in page')
+  console.log('PASS · the home and sign-in pages are in Tamil')
+
+  // Nila V is a Class 5 student who learns in Tamil, so the workspace switches to Tamil at sign-in.
+  await page.getByLabel('PIN எண்', { exact: true }).fill('123456')
+  await page.getByRole('button', { name: 'உள்நுழை', exact: true }).click()
+  await page.getByRole('heading', { name: 'என் பாடங்கள்', exact: true }).waitFor()
+  await settle(page)
+  await check(page, 'my lessons')
+  for (const [where, openIt] of [
+    ['how it works', () => page.getByRole('button', { name: 'செயல்முறை', exact: true }).click()],
+    ['accessibility', () => page.locator('.side-bottom .nav-link').click()],
+    ['language', () => page.getByRole('button', { name: 'பணியிட மொழியைத் தேர்ந்தெடு', exact: true }).click()],
+    ['account', () => page.getByRole('button', { name: 'உங்கள் கணக்கு, நிலா வி', exact: true }).click()],
+  ]) await checkDialog(page, where, openIt)
+  console.log('PASS · My lessons, How it works, accessibility, language and account are in Tamil')
+
+  // Each lesson: a question it answers, one it cannot, which goes to the teacher by itself, and the talk button.
+  const lessons = await page.locator('.sw-lesson-card .sw-open').count()
+  assert.equal(lessons, 2, 'The two Class 5 lessons')
+  for (let index = 0; index < lessons; index++) {
+    await page.goto(url('library'))
+    await page.locator('.sw-lesson-card .sw-open').nth(index).click()
+    await page.locator('.sw-back').waitFor()
+    await settle(page, 1200)
+    const where = 'lesson ' + (index + 1)
+    await check(page, where)
+    await page.locator('.sw-suggestions button').first().click()
+    await page.locator('.mq-ask').waitFor()
+    await check(page, where + ', an answer from the lesson')
+    const box = page.getByRole('textbox', { name: 'உங்கள் கேள்வி', exact: true })
+    await box.fill('வானம் ஏன் நீல நிறமாக உள்ளது?')
+    await box.press('Enter')
+    await page.locator('.mq-sent').waitFor()
+    await page.locator('.mq-panel').waitFor()
+    await check(page, where + ', a question sent to the teacher')
+    await page.locator('.sw-talk-button').click()
+    await settle(page, 1200)
+    await check(page, where + ', talking')
+    await page.locator('.sw-talk-button').click()
+  }
+  console.log('PASS · both Class 5 lessons, their answers, a question sent to the teacher and the talk button are in Tamil')
+
+  // Meena Lakshmi teaches in Tamil, so her pages are in Tamil from sign-in.
+  const meena = await open('teacher', 'Continue as Meena Lakshmi')
+  await meena.getByRole('heading', { name: 'வகுப்பு வீடியோவைப் பதிவேற்றுங்கள்', exact: true }).waitFor()
+  await settle(meena)
+  await check(meena, 'class videos')
+  await meena.goto(url('teacher'))
+  await meena.getByRole('heading', { name: 'ஆசிரியர் அரங்கு', exact: true }).waitFor()
+  await settle(meena)
+  await check(meena, 'teacher studio')
+  await checkDialog(meena, 'new lesson', () => meena.getByRole('button', { name: 'புதிய பாடம்', exact: true }).click(), 'ரத்துசெய்')
+  await meena.getByRole('button', { name: 'பொருளைச் சேர்', exact: true }).click()
+  const editor = meena.locator('dialog[open]')
+  await check(meena, 'adding a board object')
+  await editor.getByLabel('பலகையில் எழுதுவது').fill('x = 5')
+  await editor.getByRole('button', { name: 'பலகையில் சேர்', exact: true }).click()
+  await meena.getByText('x = 5 சேர்க்கப்பட்டது.').waitFor()
+  await meena.getByText('சேமிக்கப்பட்டது', { exact: true }).waitFor()
+  await check(meena, 'teacher studio with a board object')
+  await checkDialog(meena, 'lesson details', () => meena.getByRole('button', { name: 'பாட விவரங்களைத் திருத்து', exact: true }).click(), 'ரத்துசெய்')
+  await checkDialog(meena, 'my lessons', () => meena.getByRole('button', { name: /^என் பாடங்கள்/ }).click())
+  await checkDialog(meena, 'classroom capture', () => meena.getByRole('button', { name: 'வகுப்பறைப் படப்பிடிப்பைத் திற', exact: true }).click())
+  await checkDialog(meena, 'clearing the board', () => meena.getByRole('button', { name: 'பலகையை அழி', exact: true }).click(), 'ரத்துசெய்')
+  await meena.getByRole('button', { name: 'பாடத்தை நீக்கு', exact: true }).click()
+  const deleting = meena.locator('dialog[open]')
+  await check(meena, 'deleting the lesson')
+  await deleting.getByRole('button', { name: 'பாடத்தை நீக்கு', exact: true }).click()
+  await meena.getByText(/நீக்கப்பட்டது\.$/).waitFor()
+  await check(meena, 'teacher studio after deleting the lesson')
+  await meena.goto(url('questions'))
+  await meena.getByRole('heading', { name: 'மாணவர் கேள்விகள்', exact: true }).waitFor()
+  await settle(meena)
+  await check(meena, 'student questions')
+  await meena.close()
+  console.log('PASS · a teacher who teaches in Tamil gets Class videos, Teacher Studio and its dialogs, and Student questions in Tamil')
+
+  // Kavitha Raman switches to Tamil and answers Nila's mathematics question. The science teacher answers too.
+  const kavitha = await open('teacher', 'Continue as Kavitha Raman')
+  await kavitha.goto(url('questions'))
+  await kavitha.getByRole('heading', { name: 'Student questions', exact: true }).waitFor()
+  await chooseTamil(kavitha)
+  const card = kavitha.locator('.qq-card').filter({ hasText: 'வானம் ஏன் நீல நிறமாக உள்ளது?' }).first()
+  await card.waitFor()
+  await check(kavitha, 'student questions, chosen in Tamil')
+  await card.getByLabel('உங்கள் பதில்', { exact: true }).fill('சூரிய ஒளி காற்றில் சிதறுவதால் வானம் நீலமாகத் தெரிகிறது.')
+  await card.getByRole('button', { name: 'பதிலை அனுப்பு', exact: true }).click()
+  await kavitha.getByRole('status').filter({ hasText: 'பதில் அனுப்பப்பட்டது.' }).waitFor()
+  await check(kavitha, 'student questions, after answering')
+  await kavitha.close()
+  const senthil = await browser.newContext()
+  await senthil.request.post(new URL('/api/session', base).href, { data: { accountId: 'teacher-senthil' }, headers: { origin: base.origin } })
+  const waiting = (await (await senthil.request.get(new URL('/api/doubts', base).href)).json())
+    .filter((doubt) => doubt.studentId === 'student-nila' && doubt.status === 'open').map((doubt) => doubt.id)
+  if (waiting.length) {
+    assert.ok((await senthil.request.post(new URL('/api/doubts/answer', base).href, {
+      data: { ids: waiting, answer: 'வெப்பம் பனிக்கட்டியை நீராக்குகிறது.' }, headers: { origin: base.origin },
+    })).ok())
+  }
+  await senthil.close()
+  console.log('PASS · a teacher who chooses Tamil answers a student’s question in Tamil')
+
+  // Back to Nila: My lessons lists the answers, with the lessons' Tamil names. Pages she may not open say so in Tamil.
+  await page.goto(url('library'))
+  await page.reload()
+  await page.locator('.mq-panel').getByText('பருப்பொருளின் நிலைகள்').first().waitFor()
+  await page.locator('.mq-panel').getByText('பின்னங்களைக் கூட்டுதல்').first().waitFor()
+  await check(page, 'my lessons, with answers')
+  for (const route of ['student/demo-linear', 'upload', 'school']) {
+    await page.goto(url(route))
+    await settle(page, 1200)
+    await check(page, route)
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(url('library'))
+  await settle(page)
+  await check(page, 'my lessons on a phone')
+  await page.getByRole('button', { name: 'வழிசெலுத்தலைத் திற', exact: true }).click()
+  await page.locator('dialog[open]').waitFor()
+  await check(page, 'menu on a phone')
+  console.log('PASS · the student’s answers, links to other pages and the phone menu are in Tamil')
+
+  // Revathi Sundaram, the principal, switches to Tamil.
+  const principal = await open('admin', 'Continue as Revathi Sundaram')
+  await principal.getByRole('heading', { name: 'School dashboard', exact: true }).waitFor()
+  await chooseTamil(principal)
+  await principal.getByRole('heading', { name: 'பள்ளிப் பார்வைப் பலகை', exact: true }).waitFor()
+  await settle(principal)
+  await check(principal, 'dashboard')
+  for (const [tab, where] of [['ஆசிரியர்கள்', 'teachers'], ['மாணவர்கள்', 'students'], ['பாடங்கள்', 'lessons']]) {
+    await principal.getByRole('tab', { name: new RegExp('^' + tab) }).click()
+    await settle(principal, 300)
+    await check(principal, where)
+    if (where === 'teachers') await checkDialog(principal, 'a teacher’s panel', () => principal.getByRole('button', { name: 'மீனா லட்சுமி, விவரங்கள்', exact: true }).click())
+    if (where === 'students') await checkDialog(principal, 'a student’s panel', () => principal.getByRole('button', { name: 'நிலா வி, விவரங்கள்', exact: true }).click())
+    if (where === 'lessons') await checkDialog(principal, 'a lesson’s panel', () => principal.getByRole('button', { name: 'பின்னங்களைக் கூட்டுதல், யார் பார்த்தார்கள்', exact: true }).click())
+  }
+  // A new student who learns in Tamil gets a Tamil sign-in slip. A new PIN and removing the student are asked in Tamil.
+  const phone = '96' + String(Date.now()).slice(-8)
+  await principal.getByRole('tab', { name: /^மாணவர்கள்/ }).click()
+  await principal.locator('.sd-filters').getByRole('button', { name: 'மாணவரைச் சேர்', exact: true }).click()
+  const form = principal.locator('dialog[open]')
+  await form.getByLabel('முழுப் பெயர்').waitFor()
+  await check(principal, 'adding a student')
+  await form.getByLabel('முழுப் பெயர்').fill('கவின் ராஜ்')
+  await form.getByLabel('கைபேசி எண்').fill(phone)
+  await form.getByRole('combobox', { name: 'கற்கும் மொழி', exact: true }).selectOption('ta')
+  await form.getByRole('combobox', { name: 'வகுப்பு', exact: true }).selectOption('7')
+  await form.getByRole('button', { name: 'மாணவரைச் சேர்', exact: true }).click()
+  const slip = principal.locator('dialog[open]').filter({ hasText: 'கவின் ராஜ் இப்போது உள்நுழையலாம்' })
+  await slip.locator('.sd-pin').waitFor()
+  await check(principal, 'the sign-in slip')
+  await slip.getByRole('button', { name: 'முடிந்தது', exact: true }).click()
+  await principal.getByRole('status').filter({ hasText: 'கவின் ராஜ் 7ஆம் வகுப்பில் சேர்க்கப்பட்டார்.' }).waitFor()
+  await check(principal, 'students, after adding')
+  await principal.getByRole('button', { name: 'கவின் ராஜ், விவரங்கள்', exact: true }).click()
+  await checkDialog(principal, 'a new PIN', () => principal.locator('dialog[open]').getByRole('button', { name: 'PIN-ஐ மாற்று', exact: true }).click(), 'ரத்துசெய்')
+  await principal.locator('dialog[open]').getByRole('button', { name: 'பள்ளியிலிருந்து நீக்கு', exact: true }).click()
+  const removal = principal.locator('dialog[open]').filter({ hasText: 'பள்ளியிலிருந்து நீக்கலாமா?' })
+  await removal.waitFor()
+  await check(principal, 'removing a student')
+  await removal.getByRole('button', { name: 'மாணவரை நீக்கு', exact: true }).click()
+  await principal.getByRole('status').filter({ hasText: 'கவின் ராஜ் பள்ளியிலிருந்து நீக்கப்பட்டார்.' }).waitFor()
+  await check(principal, 'students, after removing')
+  await principal.close()
+  console.log('PASS · a principal who chooses Tamil gets the dashboard, every tab and panel, adding a student, the PIN slip and removal in Tamil')
+
+  assert.ok(checked.length >= 45, 'Every screen was checked')
+  assert.deepEqual(problems, [], 'English words in the Tamil interface')
+  assert.deepEqual(errors, [], 'Unexpected browser errors')
+  console.log(`PASS · no English words on ${checked.length} Tamil screens`)
+} finally {
+  await browser.close()
+}

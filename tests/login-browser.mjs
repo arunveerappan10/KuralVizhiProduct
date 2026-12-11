@@ -90,7 +90,7 @@ try {
   await page.getByText('வணக்கம், பிரியா · 5ஆம் வகுப்பு').waitFor()
   console.log('PASS · signing out ends the session on the server, and a Tamil-speaking Class 5 student gets the Tamil interface')
 
-  await page.getByRole('button', { name: /^உங்கள் கணக்கு, Priya S/ }).click()
+  await page.getByRole('button', { name: /^உங்கள் கணக்கு, பிரியா எஸ்/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'வெளியேறு' }).click()
   // Signing out returns to the home page once the server has ended the session.
   await page.waitForFunction(() => location.hash === '#/' || location.hash === '')

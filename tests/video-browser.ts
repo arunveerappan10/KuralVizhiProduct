@@ -197,18 +197,19 @@ try {
   await shot('4-phone')
   console.log('PASS · on a phone the voice tutor sits directly under the video without sideways scrolling')
 
-  // The teacher renames the published video. Students see the new title.
+  // The teacher renames the published video. Students see the new title. The workspace is in Tamil since the
+  // conversation switched to it, so the teacher's page is in Tamil too.
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(base + '#/upload')
-  await page.getByRole('button', { name: 'Edit title of Solving 3x + 7 = 22' }).click()
+  await page.getByRole('button', { name: 'Solving 3x + 7 = 22: தலைப்பைத் திருத்து' }).click()
   const rename = page.locator('.vu-rename')
-  await rename.getByLabel('Title').fill('Solving linear equations')
-  await rename.getByRole('button', { name: 'Save title' }).click()
-  await page.locator('.vu-item').filter({ has: page.getByRole('heading', { name: /^Solving linear equations/ }) }).getByText('Published', { exact: true }).waitFor()
+  await rename.getByLabel('தலைப்பு').fill('Solving linear equations')
+  await rename.getByRole('button', { name: 'தலைப்பைச் சேமி' }).click()
+  await page.locator('.vu-item').filter({ has: page.getByRole('heading', { name: /^Solving linear equations/ }) }).getByText('வெளியிடப்பட்டது', { exact: true }).waitFor()
   // The student switched to Tamil earlier, so the library is opened by its address.
   await page.goto(base + '#/library')
   await page.locator('.sw-lesson-card h3').filter({ hasText: 'Solving linear equations' }).waitFor()
-  console.log('PASS · the teacher renames a published class video, and the library shows the new title')
+  console.log('PASS · the teacher renames a published class video in Tamil, and the library shows the new title')
 
   // Steps the teacher skipped: listed for the student, offered as the class reaches them, and explained on request.
   await page.locator('.sw-lesson-card').filter({ hasText: 'Solving linear equations' }).getByRole('button').click()

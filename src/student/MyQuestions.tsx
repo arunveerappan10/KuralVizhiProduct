@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowRight, CheckCircle2, Clock3, LoaderCircle, MessageC
 import { textLanguage, type DoubtView, type Language, type NewDoubt } from '../core'
 import { doubtsChanged, listDoubts, markDoubtsSeen, onDoubtsChanged, sendDoubt, withdrawDoubt } from '../schoolApi'
 import type { SpeechPart } from './useLessonVoice'
+import { demoTitle } from './tamilDemo'
 import './myQuestions.css'
 
 /** A student's questions for their teachers. New answers arrive while a page is open. */
@@ -230,7 +231,7 @@ export default function MyQuestions({ doubts, language, lessonId, speakingId, on
                       : doubt.confirmed ? (isNew ? t('New · checked by your teacher', 'புதிது · ஆசிரியர் சரிபார்த்தார்') : t('Checked by your teacher', 'ஆசிரியர் சரிபார்த்தார்'))
                         : isNew ? t('New answer', 'புதிய பதில்') : t('Answered', 'பதில் கிடைத்தது')}
                 </span>
-                {!lessonId && <span className="mq-lesson">{doubt.lessonTitle}</span>}
+                {!lessonId && <span className="mq-lesson">{demoTitle({ id: doubt.lessonId, title: doubt.lessonTitle }, tamil)}</span>}
               </div>
               <p className="mq-question" lang={doubt.language}>“{doubt.question}”</p>
               {doubt.status === 'open' && doubt.aiAnswer && (
