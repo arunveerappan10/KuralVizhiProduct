@@ -346,7 +346,6 @@ export default function App() {
         language={language}
         onLanguage={setLanguage}
         signIn={session.signIn}
-        requestCode={session.requestCode}
         onBack={() => navigate('')}
         onSignedIn={(next) => {
           setLanguage(next.language)
@@ -503,8 +502,8 @@ export default function App() {
               </span>
             </div>
             <p>
-              {t('This is a demonstration account. The server checks every request against its role, subjects and class. A real deployment verifies the mobile number by SMS and loads classes from school records.',
-                'இது ஒரு மாதிரிக் கணக்கு. ஒவ்வொரு கோரிக்கையையும் இதன் பங்கு, பாடங்கள், வகுப்புக்கு ஏற்பச் சேவையகம் சரிபார்க்கிறது. உண்மையான பயன்பாட்டில் கைபேசி எண் குறுஞ்செய்தி மூலம் சரிபார்க்கப்பட்டு, வகுப்புகள் பள்ளிப் பதிவுகளிலிருந்து எடுக்கப்படும்.')}
+              {t('This account belongs to a fictional demo school. The server checks every request against its role, subjects and class. People sign in with their mobile number and a PIN from the principal. A real deployment can also check the number by SMS and load classes from school records.',
+                'இந்தக் கணக்கு ஒரு கற்பனை மாதிரிப் பள்ளியைச் சேர்ந்தது. ஒவ்வொரு கோரிக்கையையும் இதன் பங்கு, பாடங்கள், வகுப்புக்கு ஏற்பச் சேவையகம் சரிபார்க்கிறது. ஒவ்வொருவரும் தம் கைபேசி எண்ணையும் தலைமை ஆசிரியர் தந்த PIN-ஐயும் கொண்டு உள்நுழைகிறார்கள். உண்மையான பயன்பாட்டில் கைபேசி எண்ணைக் குறுஞ்செய்தி மூலமும் சரிபார்க்கலாம், வகுப்புகளைப் பள்ளிப் பதிவுகளிலிருந்து எடுக்கலாம்.')}
             </p>
             <button className="dialog-primary" onClick={() => void signOut()}>
               <LogOut size={16} />

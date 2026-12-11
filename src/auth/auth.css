@@ -54,8 +54,10 @@
 .auth-spin { animation: auth-spin 1s linear infinite; }
 @keyframes auth-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .auth-spin { animation: none; } }
-.auth-link { justify-self: center; border: 0; background: none; color: var(--auth-teal); font-size: .86rem; font-weight: 650; padding: 4px; }
-.auth-sent { margin: 0; line-height: 1.5; font-size: .92rem; }
+.auth-pin { position: relative; display: flex; }
+.auth-pin .auth-code { padding-inline: 3.2rem; }
+.auth-show { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--auth-muted); }
+.auth-show:hover, .auth-show[aria-pressed="true"] { color: var(--auth-teal); background: color-mix(in srgb, var(--auth-teal) 9%, transparent); }
 .auth-hint { margin: 0; color: var(--auth-muted); font-size: .8rem; }
 .auth-error { margin: 0; padding: .6rem .8rem; border-radius: 9px; background: #fbeae8; color: #8b2f27; font-size: .86rem; font-weight: 600; line-height: 1.45; }
 .auth-demo h3 { margin: .4rem 0 .6rem; font-size: .76rem; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; color: var(--auth-muted); }

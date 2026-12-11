@@ -309,8 +309,8 @@ export default function HomePage({ language, onLanguage, account, onNavigate }: 
         <section className="home-cta" aria-labelledby="home-cta-title">
           <div>
             <h2 id="home-cta-title">{t('Explore the demo school', 'மாதிரிப் பள்ளியைப் பாருங்கள்')}</h2>
-            <p>{t(`${demoSchool.name} is fictional. Sign in as its principal, a teacher or a student. The one-time code is 123456.`,
-              `${demoSchool.nameTa} ஒரு கற்பனைப் பள்ளி. அதன் தலைமை ஆசிரியராகவோ, ஆசிரியராகவோ, மாணவராகவோ உள்நுழையுங்கள். ஒருமுறைக் குறியீடு 123456.`)}</p>
+            <p>{t(`${demoSchool.name} is fictional. Sign in as its principal, a teacher or a student. Its demo accounts use the PIN 123456.`,
+              `${demoSchool.nameTa} ஒரு கற்பனைப் பள்ளி. அதன் தலைமை ஆசிரியராகவோ, ஆசிரியராகவோ, மாணவராகவோ உள்நுழையுங்கள். அதன் மாதிரிக் கணக்குகளின் PIN 123456.`)}</p>
           </div>
           <button type="button" className="home-primary" onClick={enter}>{signInLabel}<ArrowRight size={17} /></button>
         </section>

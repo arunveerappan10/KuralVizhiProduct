@@ -1,17 +1,17 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  AlertTriangle, BookOpen, CheckCircle2, ChevronRight, Clock3, Eye, GraduationCap, Info, LoaderCircle, MessageCircleQuestion,
-  Pencil, Presentation, RefreshCw, Save, School, Search, Trash2, TrendingUp, UserPlus, Users, Video, X,
+  AlertTriangle, BookOpen, Check, CheckCircle2, ChevronRight, Clock3, Copy, Eye, GraduationCap, Info, KeyRound, LoaderCircle,
+  MessageCircleQuestion, Pencil, Presentation, Printer, RefreshCw, Save, School, Search, Trash2, TrendingUp, UserPlus, Users, Video, X,
 } from 'lucide-react'
 import {
   completion, gradeName, isGrade, subjectIds, subjectName,
   type DoubtView, type Language, type LessonActivity, type LessonSummary, type SchoolReport, type SubjectId,
 } from '../core'
 import {
-  allClasses, classById, classesIn, classLabel, demoSchool, describeAccount, formatPhone, initials, isStudent, isTeacher, studentGrade,
+  allClasses, classById, classesIn, classLabel, demoPin, demoSchool, describeAccount, formatPhone, initials, isStudent, isTeacher, studentGrade,
   type Account, type NewPerson, type Principal, type SchoolClass, type Student, type Teacher,
 } from '../auth/accounts'
-import { addPerson, listDoubts, listPeople, removePerson, schoolReport, updatePerson } from '../schoolApi'
+import { addPerson, listDoubts, listPeople, removePerson, resetPin, schoolReport, updatePerson, type IssuedPin } from '../schoolApi'
 import './school.css'
 
 type Tab = 'classes' | 'teachers' | 'students' | 'lessons'
@@ -42,6 +42,7 @@ function duration(ms: number): string {
 }
 
 const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+const dateFormat = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 function ago(iso: string | undefined, now: number): string {
   if (!iso) return 'Never'
   const elapsed = Date.parse(iso) - now
@@ -92,7 +93,8 @@ function PersonForm({ role, person, teachers, close, onSaved }: {
   person?: Teacher | Student
   teachers: Teacher[]
   close: () => void
-  onSaved: (person: Account) => void
+  /** With the new person's sign-in PIN when the form added them. */
+  onSaved: (person: Account, pin?: string) => void
 }) {
   const teacher = role === 'teacher'
   const own = person?.role === 'teacher' ? person : undefined
@@ -130,7 +132,11 @@ function PersonForm({ role, person, teachers, close, onSaved }: {
       ? { role: 'teacher', name, nameTa, phone: digits, language, subjects, classIds, ...(lead ? { classTeacherOf: lead } : {}) }
       : { role: 'student', name, nameTa, phone: digits, language, classId }
     try {
-      onSaved(await (person ? updatePerson(person.id, details) : addPerson(details)))
+      if (person) onSaved(await updatePerson(person.id, details))
+      else {
+        const issued = await addPerson(details)
+        onSaved(issued.person, issued.pin)
+      }
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : person ? 'The changes could not be saved.' : 'This person could not be added.')
       setBusy(false)
@@ -140,8 +146,8 @@ function PersonForm({ role, person, teachers, close, onSaved }: {
   const title = person ? `Edit ${person.name}` : teacher ? 'Add a teacher' : 'Add a student'
   const subtitle = person
     ? teacher ? 'Change their details, subjects and classes. Their lessons stay theirs.' : 'Change their details or class. Their study history and questions stay with them.'
-    : teacher ? 'They sign in with their mobile number and teach the subjects and classes you choose.'
-      : 'They sign in with their mobile number and see the published lessons for their class.'
+    : teacher ? 'They sign in with their mobile number and a PIN from you, and teach the subjects and classes you choose.'
+      : 'They sign in with their mobile number and a PIN from you, and see the published lessons for their class.'
   return (
     <Sheet form title={title} subtitle={subtitle} close={close}>
       <form className="sd-form" onSubmit={submit} noValidate>
@@ -203,9 +209,15 @@ function PersonForm({ role, person, teachers, close, onSaved }: {
           </p>
         )}
         {person && validPhone && digits !== person.phone && (
-          <p className="sd-form-note"><Info size={15} />From now on, {person.name} signs in with +91 {formatPhone(digits)}.</p>
+          <p className="sd-form-note"><Info size={15} />
+            From now on, {person.name} signs in with +91 {formatPhone(digits)} and {person.pinIssuedAt ? 'the same PIN' : `the demo PIN ${demoPin}`}.
+          </p>
         )}
-        {!person && <p className="sd-form-note"><Info size={15} />In this demo no SMS is sent. They sign in with their mobile number and the code 123456.</p>}
+        {!person && (
+          <p className="sd-form-note"><Info size={15} />
+            When you add them, KuralVizhi makes their sign-in PIN and shows it to you once, to give to them{teacher ? '' : ' or a parent'}. No SMS is needed.
+          </p>
+        )}
         {error && <p className="sd-error" role="alert">{error}</p>}
         <div className="sd-form-actions">
           <button type="button" className="sd-button" onClick={close} disabled={busy}>Cancel</button>
@@ -252,6 +264,108 @@ function ConfirmRemove({ person, close, onRemoved }: { person: Teacher | Student
   )
 }
 
+/** The sign-in page for the person's role on this site. */
+const signInAddress = (person: Account) => `${window.location.origin}/#/login/${person.role === 'admin' ? 'principal' : person.role}`
+
+/** The message that goes with a new PIN, in the language the person uses. */
+function pinMessage(person: Account, pin: string): string {
+  const address = signInAddress(person)
+  return person.language === 'ta'
+    ? `${demoSchool.nameTa}\n${person.nameTa} (${describeAccount(person, true)}) குரல்விழியில் உள்நுழைய: ${address} திறந்து, கைபேசி எண் ${formatPhone(person.phone)}, PIN ${pin} உள்ளிடுங்கள்.\n`
+      + 'இந்த PIN-ஐ யாரிடமும் பகிர வேண்டாம். மறந்துவிட்டால், தலைமை ஆசிரியரிடம் புதிய PIN கேளுங்கள்.'
+    : `${demoSchool.name}\nTo sign in to KuralVizhi, ${person.name} (${describeAccount(person)}) opens ${address} and enters the mobile number ${formatPhone(person.phone)} and the PIN ${pin}.\n`
+      + 'Keep this PIN private. If it is forgotten, ask the principal for a new one.'
+}
+
+/** A new PIN, shown once, to give to the person on a printed slip or in a message. */
+function PinSlip({ issued, added, close }: { issued: IssuedPin; added: boolean; close: () => void }) {
+  const { person, pin } = issued
+  const [copied, setCopied] = useState<'' | 'done' | 'failed'>('')
+  const message = pinMessage(person, pin)
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(message)
+      setCopied('done')
+    } catch {
+      // Without clipboard access, for example on a plain-HTTP address, the message is shown to copy by hand.
+      setCopied('failed')
+    }
+  }
+  return (
+    <Sheet form title={added ? `${person.name} can sign in now` : `New PIN for ${person.name}`} subtitle={`${describeAccount(person)} · +91 ${formatPhone(person.phone)}`} close={close}>
+      <section className="sd-slip" aria-label="Sign-in slip">
+        <p className="sd-slip-school">{demoSchool.name}</p>
+        <p className="sd-slip-name"><strong>{person.name}</strong>{describeAccount(person)}</p>
+        <dl>
+          <div><dt>Mobile number</dt><dd>+91 {formatPhone(person.phone)}</dd></div>
+          <div><dt>PIN</dt><dd className="sd-pin">{pin}</dd></div>
+          <div><dt>Sign in at</dt><dd>{signInAddress(person)}</dd></div>
+        </dl>
+        <p className="sd-slip-foot">Keep this PIN private. If it is forgotten, ask the principal for a new one.</p>
+      </section>
+      <p className="sd-form-note"><Info size={15} />
+        This PIN is shown only now. Give it to {person.name}{person.role === 'student' ? ' or a parent' : ''} on paper or in a message.
+        If it is lost, select Reset PIN in their panel for a new one.
+      </p>
+      {copied === 'failed' && (
+        <label className="sd-copy-fallback">This browser cannot copy here. Select the message and copy it:
+          <textarea readOnly rows={4} value={message} autoFocus onFocus={(event) => event.currentTarget.select()} />
+        </label>
+      )}
+      <div className="sd-form-actions">
+        <button type="button" className="sd-button" onClick={() => void copy()}>
+          {copied === 'done' ? <Check size={15} /> : <Copy size={15} />}{copied === 'done' ? 'Message copied' : `Copy as a message${person.language === 'ta' ? ' in Tamil' : ''}`}
+        </button>
+        <button type="button" className="sd-button" onClick={() => window.print()}><Printer size={15} />Print slip</button>
+        <button type="button" className="sd-button sd-primary" onClick={close}>Done</button>
+      </div>
+    </Sheet>
+  )
+}
+
+/** Confirms giving a teacher or student a new PIN, which signs them out everywhere. */
+function ConfirmPin({ person, close, onIssued }: { person: Teacher | Student; close: () => void; onIssued: (issued: IssuedPin) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const own = Boolean(person.pinIssuedAt)
+  return (
+    <Sheet form title={own ? `Reset ${person.name}’s PIN?` : `Give ${person.name} their own PIN?`} subtitle={describeAccount(person)} close={() => { if (!busy) close() }}>
+      <div className="sd-confirm">
+        <p>{own
+          ? 'KuralVizhi makes a new six-digit PIN and shows it to you once. The old PIN stops working.'
+          : `${person.name} signs in with the demo PIN ${demoPin} now. KuralVizhi makes a PIN of their own and shows it to you once, and the demo PIN stops working for them.${person.featured ? ' They are no longer offered as a demo account on the sign-in page.' : ''}`}</p>
+        <p>If {person.name} is signed in anywhere, they are signed out, and sign in again with the new PIN.</p>
+        {error && <p className="sd-error" role="alert">{error}</p>}
+        <div className="sd-form-actions">
+          <button type="button" className="sd-button" onClick={close} disabled={busy}>Cancel</button>
+          <button type="button" className="sd-button sd-primary" disabled={busy} onClick={async () => {
+            setBusy(true)
+            setError('')
+            try {
+              onIssued(await resetPin(person.id))
+            } catch (problem) {
+              setError(problem instanceof Error ? problem.message : 'A new PIN could not be made.')
+              setBusy(false)
+            }
+          }}>{busy ? <LoaderCircle size={15} className="sd-spin" /> : <KeyRound size={15} />}{own ? 'Reset PIN' : 'Give their own PIN'}</button>
+        </div>
+      </div>
+    </Sheet>
+  )
+}
+
+/** How a teacher or student signs in, at the foot of their panel. */
+function PinState({ person, onReset }: { person: Teacher | Student; onReset: () => void }) {
+  return (
+    <>
+      <p className="sd-pin-state"><KeyRound size={15} />
+        {person.pinIssuedAt ? `Own PIN, given ${dateFormat.format(new Date(person.pinIssuedAt))}` : `Demo PIN ${demoPin}`}
+      </p>
+      <button type="button" className="sd-button" onClick={onReset}><KeyRound size={15} />{person.pinIssuedAt ? 'Reset PIN' : 'Give their own PIN'}</button>
+    </>
+  )
+}
+
 /** The principal's view of the school: classes, teachers, students, and who has watched each lesson. */
 export default function SchoolDashboard({ account, onOpenLesson }: { account: Principal; onOpenLesson: (id: string) => void }) {
   const [report, setReport] = useState<SchoolReport | null>(null)
@@ -270,6 +384,8 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
   const [adding, setAdding] = useState<'teacher' | 'student' | null>(null)
   const [removing, setRemoving] = useState<Teacher | Student | null>(null)
   const [editing, setEditing] = useState<Teacher | Student | null>(null)
+  const [pinFor, setPinFor] = useState<Teacher | Student | null>(null)
+  const [issued, setIssued] = useState<{ issued: IssuedPin; added: boolean } | null>(null)
   const [notice, setNotice] = useState('')
 
   function load() {
@@ -429,11 +545,19 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
   const firstName = account.name.split(' ')[0]
   const teacherName = (id: string | undefined) => (id ? personById(id)?.name ?? 'Former teacher' : undefined)
 
-  function added(person: Account) {
+  function added(person: Account, pin?: string) {
     setAdding(null)
     setSearch('')
     if (person.role === 'student') setClassFilter('all')
-    setNotice(`Added ${person.name}${person.role === 'student' ? ' to ' + classLabel(classById(person.classId)!) : ''}. They can sign in with +91 ${formatPhone(person.phone)} and the code 123456.`)
+    setNotice(`Added ${person.name}${person.role === 'student' ? ' to ' + className(person.classId) : ''}. They sign in with +91 ${formatPhone(person.phone)} and the PIN you were shown.`)
+    if (pin) setIssued({ issued: { person, pin }, added: true })
+    load()
+  }
+
+  function pinIssued(next: IssuedPin) {
+    setPinFor(null)
+    setIssued({ issued: next, added: false })
+    setNotice(`${next.person.name} has a new PIN. The old one no longer works.`)
     load()
   }
 
@@ -763,6 +887,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
               </ul>
             ) : <p className="sd-muted">No questions yet.</p>}
             <footer className="sd-sheet-foot">
+              <PinState person={openStudent} onReset={() => setPinFor(openStudent)} />
               <button type="button" className="sd-button" onClick={() => setEditing(openStudent)}><Pencil size={15} />Edit details</button>
               <button type="button" className="sd-button sd-danger-quiet" onClick={() => setRemoving(openStudent)}><Trash2 size={15} />Remove from school</button>
             </footer>
@@ -818,6 +943,7 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
               </ul>
             ) : <p className="sd-muted">No lessons yet.</p>}
             <footer className="sd-sheet-foot">
+              <PinState person={openTeacher} onReset={() => setPinFor(openTeacher)} />
               <button type="button" className="sd-button" onClick={() => setEditing(openTeacher)}><Pencil size={15} />Edit details</button>
               <button type="button" className="sd-button sd-danger-quiet" onClick={() => setRemoving(openTeacher)}><Trash2 size={15} />Remove from school</button>
             </footer>
@@ -886,6 +1012,8 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
       {adding && <PersonForm role={adding} teachers={teachers} close={() => setAdding(null)} onSaved={added} />}
       {editing && <PersonForm key={editing.id} role={editing.role} person={editing} teachers={teachers} close={() => setEditing(null)} onSaved={saved} />}
       {removing && <ConfirmRemove person={removing} close={() => setRemoving(null)} onRemoved={removed} />}
+      {pinFor && <ConfirmPin key={pinFor.id} person={pinFor} close={() => setPinFor(null)} onIssued={pinIssued} />}
+      {issued && <PinSlip key={issued.issued.person.id + issued.issued.pin} issued={issued.issued} added={issued.added} close={() => setIssued(null)} />}
     </section>
   )
 }

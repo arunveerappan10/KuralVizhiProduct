@@ -131,6 +131,7 @@ try {
     const student = page.getByRole('dialog', { name: 'Priya S' })
     // A server used for earlier runs can hold the same question more than once.
     await student.getByText('“what does one quarter mean”').first().waitFor()
+    await student.getByText('Demo PIN 123456', { exact: true }).waitFor()
     await student.getByRole('button', { name: 'Close' }).click()
 
     await page.getByRole('tab', { name: /^Lessons/ }).click()
@@ -144,8 +145,9 @@ try {
     await page.getByRole('heading', { name: 'Adding Fractions', exact: true, level: 1 }).waitFor()
     console.log('PASS · the principal sees classes, teachers, students, and who watched a lesson, including what was asked')
 
-    // The principal adds a student to Class 7, where no one is yet. The student signs in with their number. The
-    // principal moves them to Class 9, which their open page shows, and then removes them.
+    // The principal adds a student to Class 7, where no one is yet, and gets their PIN. The student signs in with
+    // their number and PIN. The principal moves them to Class 9, which their open page shows, gives them a new PIN,
+    // and then removes them.
     const people = async () => (await context.request.get(new URL('/api/school/people', base).href)).json()
     const unique = String(Date.now()).slice(-8)
     const studentName = 'Test Student ' + unique
@@ -173,9 +175,31 @@ try {
       await form.getByText('No teacher teaches Class 7 yet.', { exact: false }).waitFor()
       await form.getByRole('button', { name: 'Add student', exact: true }).click()
       await form.getByRole('alert').filter({ hasText: 'This mobile number already belongs to Karthik M.' }).waitFor()
+      await form.getByText('When you add them, KuralVizhi makes their sign-in PIN and shows it to you once', { exact: false }).waitFor()
       await form.getByLabel('Mobile number').fill(studentPhone)
       await form.getByRole('button', { name: 'Add student', exact: true }).click()
-      await page.getByRole('status').filter({ hasText: `Added ${studentName} to Class 7. They can sign in with +91 ${studentPhone.slice(0, 5)} ${studentPhone.slice(5)} and the code 123456.` }).waitFor()
+      const shownPhone = `${studentPhone.slice(0, 5)} ${studentPhone.slice(5)}`
+      const slip = page.getByRole('dialog', { name: `${studentName} can sign in now` })
+      const studentPin = await slip.locator('.sd-pin').innerText()
+      assert.match(studentPin, /^\d{6}$/)
+      assert.notEqual(studentPin, '123456')
+      await slip.getByText(`+91 ${shownPhone}`, { exact: true }).waitFor()
+      await slip.getByText('This PIN is shown only now. Give it to ' + studentName + ' or a parent', { exact: false }).waitFor()
+      // The message to send has the number and PIN. On paper, only the slip is printed.
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base.origin })
+      await slip.getByRole('button', { name: 'Copy as a message', exact: true }).click()
+      await slip.getByRole('button', { name: 'Message copied', exact: true }).waitFor()
+      const message = await page.evaluate(() => navigator.clipboard.readText())
+      assert.ok(message.includes(`${studentName} (Class 7)`) && message.includes(`mobile number ${shownPhone} and the PIN ${studentPin}`), message)
+      assert.ok(message.includes(base.origin + '/#/login/student'), message)
+      // Printing hides the rest of the page from the accessibility tree too, so these use the page's own classes.
+      await page.emulateMedia({ media: 'print' })
+      assert.ok(await page.locator('.sd-slip .sd-pin').isVisible(), 'The slip prints')
+      assert.ok(!(await page.locator('.sd-head h1').isVisible()), 'The dashboard does not print')
+      assert.ok(!(await page.locator('.sd-sheet .sd-form-actions button').first().isVisible()), 'Nor do the buttons')
+      await page.emulateMedia({ media: 'screen' })
+      await slip.getByRole('button', { name: 'Done', exact: true }).click()
+      await page.getByRole('status').filter({ hasText: `Added ${studentName} to Class 7. They sign in with +91 ${shownPhone} and the PIN you were shown.` }).waitFor()
       await page.locator('.sd-tile').filter({ hasText: 'Students' }).getByText('18', { exact: true }).waitFor()
       await page.getByRole('button', { name: `${studentName}, details` }).waitFor()
       await classCount(4)
@@ -188,13 +212,17 @@ try {
       const studentPage = await newcomer.newPage()
       studentPage.setDefaultTimeout(10000)
       studentPage.on('pageerror', error => errors.push(error.message))
+      const studentSignIn = async (pin) => {
+        await studentPage.getByLabel('Mobile number').fill(studentPhone)
+        await studentPage.getByLabel('PIN', { exact: true }).fill(pin)
+        await studentPage.getByRole('button', { name: 'Sign in', exact: true }).click()
+      }
       await studentPage.goto(url('login/student'))
-      await studentPage.getByLabel('Mobile number').fill(studentPhone)
-      await studentPage.getByRole('button', { name: 'Send code', exact: true }).click()
-      await studentPage.getByLabel('One-time code').fill('123456')
-      await studentPage.getByRole('button', { name: 'Verify and sign in', exact: true }).click()
+      await studentSignIn('123456')
+      await studentPage.getByRole('alert').filter({ hasText: 'The mobile number and PIN do not match.' }).waitFor()
+      await studentSignIn(studentPin)
       await studentPage.getByText(`Hello, Test · Class 7`).waitFor()
-      console.log('PASS · the principal adds a student to an empty class, and the student signs in with their number')
+      console.log('PASS · the principal adds a student to an empty class and gets their PIN once, and the student signs in with it')
 
       await page.getByRole('button', { name: `Edit ${studentName}`, exact: true }).click()
       const edit = page.getByRole('dialog', { name: `Edit ${studentName}` })
@@ -214,6 +242,27 @@ try {
       await studentPage.locator('.sw-lesson-card').nth(1).waitFor()
       assert.equal(await studentPage.locator('.sw-lesson-card').count(), 2, 'The two Class 9 lessons')
 
+      // The student forgets their PIN. A new one signs them out until they use it, and the old one stops working.
+      await page.getByRole('button', { name: `${studentName}, details` }).click()
+      const studentSheet = page.getByRole('dialog', { name: studentName, exact: true })
+      await studentSheet.getByText(/^Own PIN, given \d{1,2} [A-Z][a-z]{2} \d{4}$/).waitFor()
+      await studentSheet.getByRole('button', { name: 'Reset PIN', exact: true }).click()
+      const resetConfirm = page.getByRole('dialog', { name: `Reset ${studentName}’s PIN?` })
+      await resetConfirm.getByText('The old PIN stops working.', { exact: false }).waitFor()
+      await resetConfirm.getByRole('button', { name: 'Reset PIN', exact: true }).click()
+      const newSlip = page.getByRole('dialog', { name: `New PIN for ${studentName}` })
+      const newPin = await newSlip.locator('.sd-pin').innerText()
+      assert.ok(/^\d{6}$/.test(newPin) && newPin !== studentPin)
+      await newSlip.getByRole('button', { name: 'Done', exact: true }).click()
+      await page.getByRole('status').filter({ hasText: `${studentName} has a new PIN. The old one no longer works.` }).waitFor()
+      await studentSheet.getByRole('button', { name: 'Close', exact: true }).click()
+      await studentPage.reload()
+      await studentPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
+      await studentSignIn(studentPin)
+      await studentPage.getByRole('alert').filter({ hasText: 'The mobile number and PIN do not match.' }).waitFor()
+      await studentSignIn(newPin)
+      await studentPage.getByText(`Hello, Test · Class 9`).waitFor()
+
       await page.getByRole('button', { name: `Remove ${studentName}`, exact: true }).click()
       const confirm = page.getByRole('dialog', { name: `Remove ${studentName}?` })
       await confirm.getByText('Their study history and their questions to teachers are deleted.', { exact: false }).waitFor()
@@ -225,7 +274,7 @@ try {
       await studentPage.reload()
       await studentPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
       await newcomer.close()
-      console.log('PASS · the principal moves the student to another class, which their page shows, then removes them and they are signed out')
+      console.log('PASS · the principal moves the student to another class, which their page shows, gives them a new PIN, then removes them and they are signed out')
 
       await page.getByRole('tab', { name: /^Teachers/ }).click()
       await page.getByRole('button', { name: 'Add teacher', exact: true }).click()
@@ -242,6 +291,9 @@ try {
       await teacherForm.getByText('Meena Lakshmi is the class teacher of Class 5 now. The new teacher takes over.').waitFor()
       await teacherForm.getByLabel('Class teacher of').selectOption('7')
       await teacherForm.getByRole('button', { name: 'Add teacher', exact: true }).click()
+      const teacherSlip = page.getByRole('dialog', { name: `${teacherName} can sign in now` })
+      await teacherSlip.getByText('Social Science · Classes 5 and 7', { exact: false }).first().waitFor()
+      await teacherSlip.getByRole('button', { name: 'Done', exact: true }).click()
       await page.getByRole('status').filter({ hasText: `Added ${teacherName}.` }).waitFor()
       // Social Science in Class 5 now has a teacher, and Class 7 joins the school with its class teacher.
       const grid = page.getByRole('table', { name: 'Teachers by class and subject' })

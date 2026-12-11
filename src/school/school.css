@@ -172,6 +172,29 @@
 .sd-confirm { display: grid; gap: 10px; }
 .sd-confirm p { margin: 0; line-height: 1.55; }
 
+/* Sign-in PINs: the slip shown once to the principal, and each person's PIN at the foot of their panel. */
+.sd-slip { display: grid; gap: 10px; padding: 16px 18px; border: 1.5px dashed color-mix(in srgb, var(--sd-teal) 45%, var(--sd-line)); border-radius: 14px; background: color-mix(in srgb, var(--sd-teal) 4%, var(--sd-paper)); }
+.sd-slip p { margin: 0; }
+.sd-slip-school { color: var(--sd-teal); font-size: .74rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.sd-slip-name { display: grid; gap: 2px; color: var(--sd-muted); font-size: .86rem; }
+.sd-slip-name strong { color: var(--sd-ink); font-size: 1.15rem; letter-spacing: -.01em; }
+.sd-slip dl { display: grid; gap: 8px; margin: 0; }
+.sd-slip dl div { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); align-items: baseline; gap: 10px; }
+.sd-slip dt { color: var(--sd-muted); font-size: .8rem; font-weight: 650; }
+.sd-slip dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.sd-slip dd.sd-pin { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .3em; line-height: 1.2; }
+.sd-slip-foot { color: var(--sd-muted); font-size: .8rem; line-height: 1.5; }
+.sd-copy-fallback { display: grid; gap: 5px; font-size: .84rem; font-weight: 700; }
+.sd-copy-fallback textarea { width: 100%; border: 1px solid #c9d2c8; border-radius: 9px; padding: .55rem .65rem; font: inherit; font-weight: 400; color: var(--sd-ink); background: #fcfdfb; resize: vertical; }
+.sd-pin-state { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 0 0; color: var(--sd-muted); font-size: .84rem; }
+.sd-pin-state svg { color: var(--sd-teal); flex-shrink: 0; }
+@media print {
+  body:has(.sd-slip) * { visibility: hidden; }
+  body:has(.sd-slip) .sd-slip, body:has(.sd-slip) .sd-slip * { visibility: visible; }
+  body:has(.sd-slip) .sd-slip { position: fixed; top: 0; left: 0; width: 15cm; border-color: #000; background: #fff; color: #000; }
+  .sd-sheet::backdrop { background: transparent; }
+}
+
 @media (max-width: 1100px) { .sd-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
   .sd-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -179,5 +202,7 @@
   .sd-search { max-width: none; }
   .sd-form-grid { grid-template-columns: minmax(0, 1fr); }
   .sd-filters .sd-primary { margin-left: 0; }
+  .sd-slip dl div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .sd-pin-state { flex-basis: 100%; }
 }
 html[data-contrast="high"] .sd-page { --sd-muted: #2d3a35; --sd-line: #6f7d76; }

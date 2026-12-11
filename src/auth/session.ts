@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Account, Role } from './accounts'
+import type { Account } from './accounts'
 
 // The server keeps the session in a signed, HTTP-only cookie and checks it on every request.
 // This browser remembers the signed-in account only so that the first screen can render at once.
@@ -36,10 +36,12 @@ export function sessionExpired() {
   window.dispatchEvent(new Event(expiredEvent))
 }
 
-export type SignInRequest = { accountId: string } | { role: Role; phone: string; code: string }
+/** A sample account, or a ten-digit mobile number and a six-digit PIN. */
+export type SignInRequest = { accountId: string } | { phone: string; pin: string }
 
 export class SignInError extends Error {
-  constructor(public readonly status: number, message: string) { super(message) }
+  /** After too many wrong PINs: how many seconds the number must wait. */
+  constructor(public readonly status: number, message: string, public readonly retryAfter?: number) { super(message) }
 }
 
 export function useSession() {
@@ -82,20 +84,12 @@ export function useSession() {
       })
       const body = await response.json().catch(() => ({})) as { account?: Account; error?: string }
       const next = body.account
-      if (!response.ok || !next) throw new SignInError(response.status, body.error || 'Could not sign in.')
+      if (!response.ok || !next) {
+        throw new SignInError(response.status, body.error || 'Could not sign in.', Number(response.headers.get('retry-after')) || undefined)
+      }
       remember(next)
       setAccount(next)
       return next
-    },
-    /** Asks the server to send a one-time code. In the demonstration it only checks that the number is registered. */
-    async requestCode(role: Role, phone: string): Promise<void> {
-      const response = await fetch('/api/session/code', {
-        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role, phone }),
-      })
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({})) as { error?: string }
-        throw new SignInError(response.status, body.error || 'Could not send a code.')
-      }
     },
     async signOut() {
       await fetch('/api/session', { method: 'DELETE', cache: 'no-store' }).catch(() => undefined)

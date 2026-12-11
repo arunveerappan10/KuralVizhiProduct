@@ -22,9 +22,14 @@ export function reportActivity(event: ActivityEvent, leavingPage = false) {
   }).then((response) => { if (response.status === 401) sessionExpired() }).catch(() => undefined)
 }
 
+/** A teacher or student with the sign-in PIN they were just given. The server shows the PIN only this once. */
+export interface IssuedPin { person: Account; pin: string }
+
 /** The principal gets everyone. A teacher gets the teachers and the students in their own classes. */
 export const listPeople = () => request<Account[]>('/api/school/people')
-export const addPerson = (person: NewPerson) => request<Account>('/api/school/people', jsonBody('POST', person))
+export const addPerson = (person: NewPerson) => request<IssuedPin>('/api/school/people', jsonBody('POST', person))
+/** A new PIN for a teacher or student. Their old PIN stops working, and they are signed out everywhere. */
+export const resetPin = (id: string) => request<IssuedPin>('/api/school/people/' + encodeURIComponent(id) + '/pin', { method: 'POST' })
 export const updatePerson = (id: string, person: NewPerson) => request<Account>('/api/school/people/' + encodeURIComponent(id), jsonBody('PUT', person))
 export const removePerson = (id: string) => request<void>('/api/school/people/' + encodeURIComponent(id), { method: 'DELETE' })
 

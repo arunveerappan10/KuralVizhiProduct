@@ -3,14 +3,16 @@ import { readFile, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import express, { type Request, type Response } from 'express'
 import { z } from 'zod'
-import { demoOtp, type Account, type Role } from '../src/auth/accounts'
+import type { Account, Role } from '../src/auth/accounts'
 import type { PeopleStore } from './people'
+import type { SignInLimits } from './pins'
 import { RequestError, replaceLessonFile } from './store'
 
 // Sign-in sessions live in a signed, HTTP-only cookie. Every API route reads the account from it,
-// so a browser cannot claim another role or subject. Only the sign-in step itself is a demonstration:
-// the one-time code is always 123456 and the sample accounts can be chosen with one click.
-// The account is looked up on every request, so a person the principal removes is signed out at once.
+// so a browser cannot claim another role or subject. People sign in with their mobile number and PIN.
+// The demonstration's sample accounts can also be chosen with one click until the principal gives them their own PIN.
+// The account is looked up on every request, so a person the principal removes is signed out at once,
+// and a new PIN ends the sessions that began before it.
 
 const cookieName = 'kuralvizhi_session'
 const lifetimeMs = 7 * 24 * 60 * 60 * 1000
@@ -49,7 +51,7 @@ function readCookie(header: string | undefined, name: string): string | undefine
 }
 
 export class Sessions {
-  constructor(private readonly secret: Buffer, private readonly people: Pick<PeopleStore, 'find'>) {}
+  constructor(private readonly secret: Buffer, private readonly people: Pick<PeopleStore, 'find' | 'pinIssuedAt'>) {}
 
   private sign(value: string): string {
     return createHmac('sha256', this.secret).update(value).digest('base64url')
@@ -62,8 +64,11 @@ export class Sessions {
     const expected = Buffer.from(this.sign(id + '.' + issued))
     const given = Buffer.from(signature)
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null
-    const age = Date.now() - parseInt(issued, 36)
+    const issuedAt = parseInt(issued, 36)
+    const age = Date.now() - issuedAt
     if (!(age > -60_000 && age < lifetimeMs)) return null
+    const pinIssuedAt = this.people.pinIssuedAt(id)
+    if (pinIssuedAt && issuedAt < Date.parse(pinIssuedAt)) return null
     return this.people.find(id) ?? null
   }
 
@@ -93,39 +98,42 @@ export function signedInAs<R extends Role>(response: Response, ...roles: R[]): E
   return account as Extract<Account, { role: R }>
 }
 
-const role = z.enum(['admin', 'teacher', 'student'])
-const phone = z.string().regex(/^\d{10}$/)
 const signInSchema = z.union([
   z.object({ accountId: z.string().max(64) }).strict(),
-  z.object({ role, phone, code: z.string().max(12) }).strict(),
+  z.object({ phone: z.string().regex(/^\d{10}$/u), pin: z.string().regex(/^\d{6}$/u) }).strict(),
 ])
-const codeSchema = z.object({ role, phone }).strict()
 
-/** GET, POST and DELETE /api/session, the sample accounts, and the one-time code step. */
-export function sessionRoutes(sessions: Sessions, people: Pick<PeopleStore, 'find' | 'findByPhone' | 'list'>) {
+/** GET, POST and DELETE /api/session, and the sample accounts. */
+export function sessionRoutes(sessions: Sessions, people: Pick<PeopleStore, 'find' | 'list' | 'pinIssuedAt' | 'signIn'>, limits: SignInLimits) {
   const router = express.Router()
+  // A sample account opens with one click while it uses the demo PIN. People the principal adds are never samples.
+  const isSample = (person: Account) => person.featured === true && !people.pinIssuedAt(person.id)
   router.get('/session', (_request, response) => {
     response.json({ account: (response.locals.account as Account | null) ?? null })
   })
-  // The sample accounts offered on the sign-in page. People the principal adds are not listed.
   router.get('/session/accounts', (_request, response) => {
-    response.json({ accounts: people.list().filter((person) => person.featured) })
+    response.json({ accounts: people.list().filter(isSample) })
   })
-  // A real deployment sends the code by SMS here. The demonstration only checks that the number is registered.
-  router.post('/session/code', express.json({ limit: '4kb' }), (request, response) => {
-    const result = codeSchema.safeParse(request.body)
-    if (!result.success) throw new RequestError(400, 'Send a role and a ten-digit mobile number.')
-    if (!people.findByPhone(result.data.role, result.data.phone)) throw new RequestError(404, 'No demonstration account matches.')
-    response.sendStatus(204)
-  })
-  router.post('/session', express.json({ limit: '4kb' }), (request, response) => {
+  router.post('/session', express.json({ limit: '4kb' }), async (request, response) => {
     const result = signInSchema.safeParse(request.body)
-    if (!result.success) throw new RequestError(400, 'Send an account, or a role, a ten-digit mobile number and a code.')
+    if (!result.success) throw new RequestError(400, 'Send a sample account, or a ten-digit mobile number and a six-digit PIN.')
     const body = result.data
-    // The demonstration accepts a sample account directly, or a registered number with the code 123456.
-    const account = 'accountId' in body ? people.find(body.accountId) : people.findByPhone(body.role, body.phone)
-    if (!account) throw new RequestError(404, 'No demonstration account matches.')
-    if ('code' in body && body.code.trim() !== demoOtp) throw new RequestError(401, 'That code is not right.')
+    let account: Account | undefined
+    if ('accountId' in body) {
+      account = people.find(body.accountId)
+      if (!account || !isSample(account)) throw new RequestError(404, 'No sample account matches.')
+    } else {
+      const wait = limits.attempt(body.phone)
+      if (wait) {
+        const minutes = Math.ceil(wait / 60_000)
+        response.set('Retry-After', String(Math.ceil(wait / 1000)))
+        throw new RequestError(429, `Too many wrong PINs for this number. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, or ask the principal for a new PIN.`)
+      }
+      // A wrong number and a wrong PIN get the same answer, so sign-in does not reveal who is registered.
+      account = await people.signIn(body.phone, body.pin)
+      if (!account) throw new RequestError(401, 'The mobile number and PIN do not match.')
+      limits.clear(body.phone)
+    }
     sessions.issue(request, response, account)
     response.json({ account })
   })

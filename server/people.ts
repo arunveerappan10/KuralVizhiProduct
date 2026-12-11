@@ -4,12 +4,15 @@ import path from 'node:path'
 import { z } from 'zod'
 import { subjectIds } from '../src/core/school'
 import {
-  allClasses, classById, colorFor, compareClasses, currentClassId, demoAccounts, type Account, type Role, type SchoolClass, type Teacher,
+  allClasses, classById, colorFor, compareClasses, currentClassId, demoAccounts, demoPin, type Account, type SchoolClass, type Teacher,
 } from '../src/auth/accounts'
+import { newPin, pinMatches, pinRecord, pinRecordSchema, type PinRecord } from './pins'
 import { RequestError, writeJsonFile } from './store'
 
 // The school's teachers and students. The demonstration school is the starting point, and the principal's
-// changes are saved in people.json in the data directory.
+// changes are saved in people.json in the data directory, with a hash of each sign-in PIN the principal has given.
+// The people of the demonstration school, and anyone added before PINs existed, sign in with the demo PIN 123456
+// until the principal gives them their own.
 
 const fileName = 'people.json'
 /** Enough for a large school, and small enough to keep in memory. */
@@ -59,7 +62,11 @@ const fileSchema = z.object({
     }).transform(({ classTeacherOf, ...teacher }): Teacher => (classTeacherOf && teacher.classIds.includes(classTeacherOf) ? { ...teacher, classTeacherOf } : teacher)),
     z.object({ ...stored, role: z.literal('student'), classId: savedClass }),
   ])).max(maximumPeople),
+  pins: z.record(z.string(), pinRecordSchema).optional(),
 })
+
+/** A teacher or student with the sign-in PIN they were just given. Only the principal sees it, once. */
+export interface IssuedPin { person: Account; pin: string }
 
 function withoutLead(teacher: Teacher): Teacher {
   const { classTeacherOf: _lead, ...rest } = teacher
@@ -91,7 +98,7 @@ function parse(input: unknown): PersonDetails {
 export class PeopleStore {
   private pending: Promise<unknown> = Promise.resolve()
 
-  private constructor(private readonly directory: string, private people: Account[]) {}
+  private constructor(private readonly directory: string, private people: Account[], private pins = new Map<string, PinRecord>()) {}
 
   /** The saved school list, or the demonstration school when nothing has been changed yet. */
   static async open(directory: string): Promise<PeopleStore> {
@@ -104,7 +111,9 @@ export class PeopleStore {
     }
     const result = fileSchema.safeParse(saved)
     if (!result.success) throw new Error(`The school list in ${fileName} is not valid: ${result.error.issues[0].message}`)
-    return new PeopleStore(directory, result.data.people)
+    const { people, pins = {} } = result.data
+    const ids = new Set(people.map((person) => person.id))
+    return new PeopleStore(directory, people, new Map(Object.entries(pins).filter(([id]) => ids.has(id))))
   }
 
   list(): Account[] {
@@ -115,8 +124,21 @@ export class PeopleStore {
     return this.people.find((person) => person.id === id)
   }
 
-  findByPhone(role: Role, phone: string): Account | undefined {
-    return this.people.find((person) => person.role === role && person.phone === phone)
+  /** When the principal gave this person their own PIN. Without one, they sign in with the demo PIN. */
+  pinIssuedAt(id: string): string | undefined {
+    return this.pins.get(id)?.issuedAt
+  }
+
+  /** The person with this mobile number, when the PIN is theirs. */
+  async signIn(phone: string, pin: string): Promise<Account | undefined> {
+    const person = this.people.find((item) => item.phone === phone)
+    const record = person ? this.pins.get(person.id) : undefined
+    // The PIN is hashed even for an unknown number, so the answer takes as long whether or not the number is registered.
+    const matches = await pinMatches(pin, record)
+    if (!person || !(record ? matches : pin === demoPin)) return undefined
+    // The person may have been removed, or given a new PIN, while the PIN was checked.
+    const current = this.find(person.id)
+    return current && this.pins.get(person.id) === record ? current : undefined
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
@@ -125,9 +147,16 @@ export class PeopleStore {
     return work
   }
 
-  private async save(people: Account[]) {
-    await writeJsonFile(this.directory, fileName, { version: 1, people })
+  private async save(people: Account[], pins = this.pins) {
+    await writeJsonFile(this.directory, fileName, { version: 1, people, pins: Object.fromEntries(pins) })
     this.people = people
+    this.pins = pins
+  }
+
+  /** The PINs with a new one for this person, and the PIN, which is returned only this once. */
+  private async withNewPin(id: string): Promise<{ pins: Map<string, PinRecord>; pin: string }> {
+    const pin = newPin()
+    return { pins: new Map(this.pins).set(id, await pinRecord(pin)), pin }
   }
 
   private checkPhone(phone: string, except?: string) {
@@ -144,8 +173,8 @@ export class PeopleStore {
     return place < 0 ? [...others, person] : [...others.slice(0, place), person, ...others.slice(place)]
   }
 
-  /** Adds a teacher or a student. */
-  add(input: unknown): Promise<Account> {
+  /** Adds a teacher or a student, with their own sign-in PIN. */
+  add(input: unknown): Promise<IssuedPin> {
     let details: PersonDetails
     try {
       details = parse(input)
@@ -156,8 +185,9 @@ export class PeopleStore {
       if (this.people.length >= maximumPeople) throw new RequestError(409, 'The school list is full. Remove someone to add another person.')
       this.checkPhone(details.phone)
       const person = personFrom(details, { id: details.role + '-' + randomUUID().replace(/-/gu, '').slice(0, 10), color: colorFor(this.people.length) })
-      await this.save(this.withPerson(person))
-      return person
+      const { pins, pin } = await this.withNewPin(person.id)
+      await this.save(this.withPerson(person), pins)
+      return { person, pin }
     })
   }
 
@@ -184,13 +214,30 @@ export class PeopleStore {
     })
   }
 
-  /** Removes a teacher or a student. They can no longer sign in. The principal cannot be removed. */
+  /**
+   * Gives a teacher or student a new PIN, for example when they forget theirs. The old PIN, or the demo PIN, stops
+   * working, and the sessions they began before it end.
+   */
+  resetPin(id: string): Promise<IssuedPin> {
+    return this.serialize(async () => {
+      const person = this.find(id)
+      if (!person) throw new RequestError(404, 'This person is not on the school list.')
+      if (person.role === 'admin') throw new RequestError(403, 'The principal’s PIN cannot be changed here.')
+      const { pins, pin } = await this.withNewPin(id)
+      await this.save(this.people, pins)
+      return { person, pin }
+    })
+  }
+
+  /** Removes a teacher or a student, and their PIN. They can no longer sign in. The principal cannot be removed. */
   remove(id: string): Promise<Account> {
     return this.serialize(async () => {
       const person = this.find(id)
       if (!person) throw new RequestError(404, 'This person is not on the school list.')
       if (person.role === 'admin') throw new RequestError(403, 'The principal’s account cannot be removed.')
-      await this.save(this.people.filter((item) => item.id !== id))
+      const pins = new Map(this.pins)
+      pins.delete(id)
+      await this.save(this.people.filter((item) => item.id !== id), pins)
       return person
     })
   }

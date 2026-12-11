@@ -140,12 +140,11 @@ function draft(title: string, subject: string, filing: Partial<Lesson> = {}): Le
   return { ...addSegment(lesson, { id: 'say', start: 1200, end: 1800, text: 'This is four.', language: 'en' }), ...filing }
 }
 
-test('sign-in checks the code, issues an HTTP-only cookie, and refuses forged sessions', async (t) => {
+test('sign-in checks the PIN, issues an HTTP-only cookie, and refuses forged sessions', async (t) => {
   const { url, json } = await school(t)
-  assert.equal((await fetch(url + '/session', json({ role: 'teacher', phone: '9000000101', code: '000000' }))).status, 401)
-  assert.equal((await fetch(url + '/session', json({ role: 'student', phone: '9000000101', code: '123456' }))).status, 404, 'The number belongs to a teacher')
+  assert.equal((await fetch(url + '/session', json({ phone: '9000000101', pin: '000000' }))).status, 401)
   assert.equal((await fetch(url + '/session', { ...json({ accountId: 'teacher-kavitha' }), headers: { 'content-type': 'application/json', origin: 'https://elsewhere.example' } })).status, 403)
-  const signedIn = await fetch(url + '/session', json({ role: 'teacher', phone: '9000000101', code: '123456' }))
+  const signedIn = await fetch(url + '/session', json({ phone: '9000000101', pin: '123456' }))
   assert.equal(signedIn.status, 200)
   assert.equal((await signedIn.json()).account.id, 'teacher-kavitha')
   const setCookie = signedIn.headers.get('set-cookie')!

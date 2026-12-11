@@ -3,7 +3,7 @@
 // sends a question with "ask my teacher" and hears the answers with "my questions".
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { signIn } from './session.mjs'
+import { signIn, signInWithPin } from './session.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -109,7 +109,7 @@ try {
 
   // A classmate asks the same question. The teacher sends the same answer in one step.
   const sneha = await browser.newContext()
-  await signIn(sneha, 'student-sneha')
+  await signInWithPin(sneha, '9000000209') // Sneha is not a sample account, so she signs in with the demo PIN.
   const asked = await sneha.request.post(new URL('/api/doubts', base).href, {
     data: { lessonId: 'demo-linear', question, language: 'en', reason: 'unanswered' }, headers: { origin: base.origin },
   })

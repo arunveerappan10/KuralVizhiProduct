@@ -2,10 +2,11 @@ import express from 'express'
 import { z } from 'zod'
 import { sessionTime, type LessonSummary } from '../src/core'
 import { canView, subjectOf } from '../src/auth/access'
-import { isStudent } from '../src/auth/accounts'
+import { isStudent, type Account } from '../src/auth/accounts'
 import type { ActivityStore } from './activity'
 import type { DoubtStore } from './doubts'
 import type { PeopleStore } from './people'
+import type { SignInLimits } from './pins'
 import { identifier } from './schema'
 import { signedIn, signedInAs } from './session'
 import { RequestError, type LessonStore } from './store'
@@ -37,10 +38,15 @@ export function lessonSummaries(stores: { lessons: LessonStore; videos: VideoSto
 
 /** Viewing reports from students, the class report for the principal and teachers, and the school's people. */
 export function schoolRoutes(stores: {
-  lessons: LessonStore; videos: VideoStore | null; activity: ActivityStore; people: PeopleStore; doubts: DoubtStore
+  lessons: LessonStore; videos: VideoStore | null; activity: ActivityStore; people: PeopleStore; doubts: DoubtStore; limits: SignInLimits
 }) {
   const router = express.Router()
   const summaries = () => lessonSummaries(stores)
+  // The principal's list says who has their own PIN. The PIN itself is never sent again.
+  const listed = (person: Account): Account => {
+    const pinIssuedAt = stores.people.pinIssuedAt(person.id)
+    return pinIssuedAt ? { ...person, pinIssuedAt } : person
+  }
 
   router.get('/school/report', (_request, response) => {
     const account = signedIn(response)
@@ -62,7 +68,7 @@ export function schoolRoutes(stores: {
     const account = signedIn(response)
     if (account.role === 'student') throw new RequestError(403, 'The school list is for teachers and the principal.')
     if (account.role === 'admin') {
-      response.json(stores.people.list())
+      response.json(stores.people.list().map(listed))
       return
     }
     const classes = new Set(account.classIds)
@@ -71,15 +77,25 @@ export function schoolRoutes(stores: {
       .map((person) => ({ ...person, phone: '' })))
   })
 
+  // A new teacher or student comes with their sign-in PIN, which the principal sees only in this response.
   router.post('/school/people', express.json({ limit: '8kb' }), async (request, response) => {
     signedInAs(response, 'admin')
-    response.status(201).json(await stores.people.add(request.body))
+    const { person, pin } = await stores.people.add(request.body)
+    response.status(201).json({ person: listed(person), pin })
+  })
+
+  // A new PIN for someone who forgot theirs, or whose PIN others know. They are signed out everywhere.
+  router.post('/school/people/:id/pin', async (request, response) => {
+    signedInAs(response, 'admin')
+    const { person, pin } = await stores.people.resetPin(request.params.id)
+    stores.limits.clear(person.phone)
+    response.json({ person: listed(person), pin })
   })
 
   // The principal changes a teacher's or student's details, subjects or classes.
   router.put('/school/people/:id', express.json({ limit: '8kb' }), async (request, response) => {
     signedInAs(response, 'admin')
-    response.json(await stores.people.update(request.params.id, request.body))
+    response.json(listed(await stores.people.update(request.params.id, request.body)))
   })
 
   // A removed student's study history and questions are deleted. A removed teacher's lessons stay with the school.

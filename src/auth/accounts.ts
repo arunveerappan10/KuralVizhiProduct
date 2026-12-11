@@ -1,8 +1,8 @@
 import { gradeName, subjectName, type Language, type SubjectId } from '../core'
 
 // The demonstration school. Every person, school and phone number here is fictional.
-// The server starts with these people and saves the principal's changes in people.json.
-// A real deployment would load accounts from the school's records and verify the phone by SMS.
+// The server starts with these people and saves the principal's changes in people.json. They sign in with the
+// demo PIN until the principal gives them their own. A real deployment would load accounts from the school's records.
 
 export type Role = 'admin' | 'teacher' | 'student'
 
@@ -15,8 +15,10 @@ interface Person {
   /** The language the interface switches to after sign-in. */
   language: Language
   color: string
-  /** Offered as a one-click account on the sign-in page. */
+  /** Offered as a one-click account on the sign-in page while it uses the demo PIN. */
   featured?: boolean
+  /** Only in the principal's school list: when the principal gave this person their own sign-in PIN. Without it, they use the demo PIN. */
+  pinIssuedAt?: string
 }
 
 /** The principal sees every class, teacher, student and lesson. */
@@ -46,7 +48,8 @@ export interface SchoolClass {
   grade: number
 }
 
-export const demoOtp = '123456'
+/** The sign-in PIN of the demonstration school's people, until the principal gives them their own. */
+export const demoPin = '123456'
 
 export const demoSchool = { name: 'Kalvi Demo Higher Secondary School', nameTa: 'கல்வி மாதிரி மேல்நிலைப் பள்ளி' }
 

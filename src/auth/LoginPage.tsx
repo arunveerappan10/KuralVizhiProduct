@@ -1,7 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, AudioLines, GraduationCap, Languages, LoaderCircle, PlayCircle, Presentation, School, UploadCloud } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  ArrowLeft, ArrowRight, AudioLines, Eye, EyeOff, GraduationCap, Languages, LoaderCircle, PlayCircle, Presentation, School, UploadCloud,
+} from 'lucide-react'
 import type { Language } from '../core'
-import { demoSchool, describeAccount, formatPhone, initials, roleName, type Account, type Role } from './accounts'
+import { demoPin, demoSchool, describeAccount, formatPhone, initials, roleName, type Account, type Role } from './accounts'
 import { SignInError, type SignInRequest } from './session'
 import './auth.css'
 
@@ -25,13 +27,15 @@ const roles: { role: Role; Icon: typeof Presentation }[] = [
   { role: 'admin', Icon: School },
 ]
 
-/** Sign-in for students, teachers and the principal: a mobile number and one-time code, or a sample account. */
-export default function LoginPage({ initialRole, language, onLanguage, signIn, requestCode, onSignedIn, onBack }: {
+/**
+ * Sign-in for students, teachers and the principal: a mobile number and the PIN the principal gave them, or a sample
+ * account of the demo school. The server finds the person by their number, so the role only chooses the samples shown.
+ */
+export default function LoginPage({ initialRole, language, onLanguage, signIn, onSignedIn, onBack }: {
   initialRole: Role
   language: Language
   onLanguage: (language: Language) => void
   signIn: (request: SignInRequest) => Promise<Account>
-  requestCode: (role: Role, phone: string) => Promise<void>
   onSignedIn: (account: Account) => void
   onBack: () => void
 }) {
@@ -39,44 +43,40 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, r
   const t = (en: string, ta: string) => (tamil ? ta : en)
   const [role, setRole] = useState<Role>(initialRole)
   const [phone, setPhone] = useState('')
-  const [step, setStep] = useState<'phone' | 'code'>('phone')
-  const [code, setCode] = useState('')
+  const [pin, setPin] = useState('')
+  const [showPin, setShowPin] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const name = roleName(role, tamil)
+  // Sample accounts the server no longer offers, for example after the principal gave one its own PIN.
+  const [gone, setGone] = useState<string[]>([])
+  const pinField = useRef<HTMLInputElement>(null)
   const samples = useSampleAccounts()
-  const featured = (samples ?? []).filter((account) => account.role === role)
+  const featured = (samples ?? []).filter((account) => account.role === role && !gone.includes(account.id))
 
   function chooseRole(next: Role) {
     setRole(next)
-    setStep('phone')
-    setCode('')
     setError('')
   }
 
   const unreachable = () => t('Could not reach the KuralVizhi server. Check the connection and try again.', 'குரல்விழி சேவையகத்தை அணுக முடியவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலுங்கள்.')
 
-  async function sendCode(event: FormEvent) {
-    event.preventDefault()
-    const digits = phone.replace(/\D/g, '').slice(-10)
-    setPhone(digits)
-    if (digits.length !== 10) {
-      setError(t('Enter a 10-digit mobile number.', '10 இலக்க கைபேசி எண்ணை உள்ளிடுங்கள்.'))
-      return
+  function problemText(problem: unknown, request: SignInRequest): string {
+    if (!(problem instanceof SignInError)) return unreachable()
+    if (problem.status === 401) {
+      return t('The mobile number and PIN do not match. Check both, or ask the principal for a new PIN.',
+        'கைபேசி எண்ணும் PIN-உம் பொருந்தவில்லை. இரண்டையும் சரிபாருங்கள், அல்லது தலைமை ஆசிரியரிடம் புதிய PIN கேளுங்கள்.')
     }
-    setBusy(true)
-    setError('')
-    try {
-      await requestCode(role, digits)
-      setStep('code')
-    } catch (problem) {
-      setError(problem instanceof SignInError && problem.status === 404
-        ? t(`No ${name.toLowerCase()} demo account uses this number. Choose one of the demo accounts below.`,
-          `இந்த எண்ணில் ${name} மாதிரிக் கணக்கு இல்லை. கீழே உள்ள மாதிரிக் கணக்குகளில் ஒன்றைத் தேர்ந்தெடுங்கள்.`)
-        : unreachable())
-    } finally {
-      setBusy(false)
+    if (problem.status === 429) {
+      const minutes = Math.max(1, Math.ceil((problem.retryAfter ?? 15 * 60) / 60))
+      return t(`Too many wrong PINs for this number. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, or ask the principal for a new PIN.`,
+        `இந்த எண்ணுக்குப் பலமுறை தவறான PIN உள்ளிடப்பட்டது. ${minutes} நிமிடம் கழித்து மீண்டும் முயலுங்கள், அல்லது தலைமை ஆசிரியரிடம் புதிய PIN கேளுங்கள்.`)
     }
+    if (problem.status === 404 && 'accountId' in request) {
+      return t('This demo account is not offered any more. The principal may have removed it or given it its own PIN.',
+        'இந்த மாதிரிக் கணக்கு இப்போது இல்லை. தலைமை ஆசிரியர் அதை நீக்கியிருக்கலாம், அல்லது அதற்குத் தனி PIN தந்திருக்கலாம்.')
+    }
+    if (problem.status === 400) return t('Enter a 10-digit mobile number and a 6-digit PIN.', '10 இலக்கக் கைபேசி எண்ணையும் 6 இலக்க PIN-ஐயும் உள்ளிடுங்கள்.')
+    return unreachable()
   }
 
   async function finish(request: SignInRequest) {
@@ -85,22 +85,30 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, r
     try {
       onSignedIn(await signIn(request))
     } catch (problem) {
-      setError(problem instanceof SignInError && problem.status === 401
-        ? t('That code is not right. In this demo the code is 123456.', 'குறியீடு தவறு. இந்த மாதிரியில் குறியீடு 123456.')
-        : problem instanceof SignInError && problem.status === 404
-          ? t('This account could not be found. It may have been removed by the principal.', 'இந்தக் கணக்கு கிடைக்கவில்லை. தலைமை ஆசிரியர் அதை நீக்கியிருக்கலாம்.')
-          : unreachable())
+      setError(problemText(problem, request))
+      if ('accountId' in request && problem instanceof SignInError && problem.status === 404) setGone((ids) => [...ids, request.accountId])
+      if ('pin' in request) {
+        setPin('')
+        pinField.current?.focus()
+      }
       setBusy(false)
     }
   }
 
-  function verify(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault()
-    if (!/^\d{6}$/.test(code.trim())) {
-      setError(t('Enter the 6-digit code.', '6 இலக்கக் குறியீட்டை உள்ளிடுங்கள்.'))
+    const digits = phone.replace(/\D/g, '').slice(-10)
+    setPhone(digits)
+    if (digits.length !== 10) {
+      setError(t('Enter a 10-digit mobile number.', '10 இலக்க கைபேசி எண்ணை உள்ளிடுங்கள்.'))
       return
     }
-    void finish({ role, phone, code: code.trim() })
+    if (!/^\d{6}$/.test(pin)) {
+      setError(t('Enter your 6-digit PIN.', 'உங்கள் 6 இலக்க PIN-ஐ உள்ளிடுங்கள்.'))
+      pinField.current?.focus()
+      return
+    }
+    void finish({ phone: digits, pin })
   }
 
   return (
@@ -137,24 +145,24 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, r
             ))}
           </div>
 
-          {step === 'phone' ? (
-            <form className="auth-form" onSubmit={sendCode} noValidate>
-              <label htmlFor="auth-phone">{t('Mobile number', 'கைபேசி எண்')}</label>
-              <div className="auth-phone"><span>+91</span><input id="auth-phone" inputMode="numeric" autoComplete="tel-national" maxLength={14}
-                value={phone} placeholder="90000 00101" onChange={(event) => setPhone(event.target.value)} /></div>
-              <button className="auth-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="auth-spin" /> : null}{t('Send code', 'குறியீட்டை அனுப்பு')}<ArrowRight size={16} /></button>
-            </form>
-          ) : (
-            <form className="auth-form" onSubmit={verify} noValidate>
-              <p className="auth-sent">{t(`Enter the 6-digit code sent to +91 ${formatPhone(phone)}.`, `+91 ${formatPhone(phone)} எண்ணுக்கு அனுப்பிய 6 இலக்கக் குறியீட்டை உள்ளிடுங்கள்.`)}</p>
-              <label htmlFor="auth-code">{t('One-time code', 'ஒருமுறைக் குறியீடு')}</label>
-              <input id="auth-code" className="auth-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
-                value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
-              <p className="auth-hint">{t('Demo: no SMS is sent. Use 123456.', 'மாதிரி: குறுஞ்செய்தி அனுப்பப்படாது. 123456 பயன்படுத்துங்கள்.')}</p>
-              <button className="auth-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="auth-spin" /> : null}{t('Verify and sign in', 'சரிபார்த்து உள்நுழை')}<ArrowRight size={16} /></button>
-              <button type="button" className="auth-link" onClick={() => { setStep('phone'); setCode(''); setError('') }}>{t('Change number', 'எண்ணை மாற்று')}</button>
-            </form>
-          )}
+          <form className="auth-form" onSubmit={submit} noValidate>
+            <label htmlFor="auth-phone">{t('Mobile number', 'கைபேசி எண்')}</label>
+            <div className="auth-phone"><span>+91</span><input id="auth-phone" inputMode="numeric" autoComplete="tel-national" maxLength={14}
+              value={phone} placeholder="90000 00101" onChange={(event) => setPhone(event.target.value)} /></div>
+            <label htmlFor="auth-pin">{t('PIN', 'PIN எண்')}</label>
+            <div className="auth-pin">
+              <input id="auth-pin" ref={pinField} className="auth-code" type={showPin ? 'text' : 'password'} inputMode="numeric"
+                autoComplete="current-password" maxLength={6} aria-describedby="auth-pin-hint"
+                value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+              <button type="button" className="auth-show" aria-label={t('Show PIN', 'PIN-ஐக் காட்டு')} aria-pressed={showPin}
+                title={t('Show PIN', 'PIN-ஐக் காட்டு')} onClick={() => setShowPin(!showPin)}>
+                {showPin ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+              </button>
+            </div>
+            <p className="auth-hint" id="auth-pin-hint">{t(`The 6-digit PIN from your school. Forgot it? Ask the principal for a new one. Demo accounts use ${demoPin}.`,
+              `உங்கள் பள்ளி தந்த 6 இலக்க PIN. மறந்துவிட்டால், தலைமை ஆசிரியரிடம் புதியது கேளுங்கள். மாதிரிக் கணக்குகளின் PIN ${demoPin}.`)}</p>
+            <button className="auth-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="auth-spin" /> : null}{t('Sign in', 'உள்நுழை')}<ArrowRight size={16} /></button>
+          </form>
           {error && <p className="auth-error" role="alert">{error}</p>}
 
           <div className="auth-demo">
@@ -173,8 +181,8 @@ export default function LoginPage({ initialRole, language, onLanguage, signIn, r
               ))}
             </ul>
           </div>
-          <p className="auth-note">{t('A demonstration sign-in with a fictional school. No SMS is sent. The server checks every request against the signed-in role.',
-            'கற்பனைப் பள்ளியுடன் கூடிய மாதிரி உள்நுழைவு. குறுஞ்செய்தி அனுப்பப்படாது. ஒவ்வொரு கோரிக்கையையும் உள்நுழைந்தவரின் பங்கிற்கு ஏற்ப சேவையகம் சரிபார்க்கிறது.')}</p>
+          <p className="auth-note">{t('A fictional demo school. Everyone signs in with a PIN from the principal, so no SMS is needed. The server checks every request against the signed-in role.',
+            'இது ஒரு கற்பனை மாதிரிப் பள்ளி. ஒவ்வொருவரும் தலைமை ஆசிரியர் தந்த PIN மூலம் உள்நுழைகிறார்கள், அதனால் குறுஞ்செய்தி தேவையில்லை. ஒவ்வொரு கோரிக்கையையும் உள்நுழைந்தவரின் பங்கிற்கு ஏற்ப சேவையகம் சரிபார்க்கிறது.')}</p>
         </section>
       </main>
     </div>

@@ -1,5 +1,5 @@
-// Sign-in: the public home page leads to it, protected pages ask for an account, the server checks the one-time
-// code, each role lands on its own starting page, and pages for other roles are refused.
+// Sign-in: the public home page leads to it, protected pages ask for an account, the server checks the mobile
+// number and PIN, each role lands on its own starting page, and pages for other roles are refused.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 
@@ -43,23 +43,26 @@ try {
   await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor()
   assert.equal(await page.getByRole('radio', { name: 'Student' }).getAttribute('aria-checked'), 'true', 'The library asks a student to sign in')
   const phone = page.getByLabel('Mobile number')
+  const pin = page.getByLabel('PIN', { exact: true })
   await phone.fill('12345')
-  await button('Send code').click()
+  await button('Sign in').click()
   await page.getByRole('alert').filter({ hasText: 'Enter a 10-digit mobile number.' }).waitFor()
-  await phone.fill('9000000101')
-  await button('Send code').click()
-  await page.getByRole('alert').filter({ hasText: 'No student demo account uses this number.' }).waitFor()
   await phone.fill('90000 00202')
-  await button('Send code').click()
-  await page.getByText('Enter the 6-digit code sent to +91 90000 00202.').waitFor()
-  await page.getByLabel('One-time code').fill('000000')
-  await button('Verify and sign in').click()
-  await page.getByRole('alert').filter({ hasText: 'That code is not right.' }).waitFor()
-  await page.getByLabel('One-time code').fill('123456')
-  await button('Verify and sign in').click()
+  await button('Sign in').click()
+  await page.getByRole('alert').filter({ hasText: 'Enter your 6-digit PIN.' }).waitFor()
+  await pin.fill('000000')
+  assert.equal(await pin.getAttribute('type'), 'password', 'The PIN is hidden while it is typed')
+  await button('Show PIN').click()
+  assert.equal(await pin.getAttribute('type'), 'text')
+  await button('Sign in').click()
+  await page.getByRole('alert').filter({ hasText: 'The mobile number and PIN do not match. Check both, or ask the principal for a new PIN.' }).waitFor()
+  assert.equal(await pin.inputValue(), '', 'A wrong PIN is cleared')
+  await page.getByText('Demo accounts use 123456.').waitFor()
+  await pin.fill('123456')
+  await button('Sign in').click()
   await page.getByRole('heading', { name: 'My lessons', exact: true }).waitFor()
   await page.getByText('Hello, Karthik · Class 9').waitFor()
-  console.log('PASS · a student signs in with a mobile number and a code the server checks, and stays on the requested page')
+  console.log('PASS · a student signs in with a mobile number and a PIN the server checks, and stays on the requested page')
 
   assert.equal(await page.getByRole('link', { name: 'Class videos' }).count(), 0, 'Students do not see teaching tools')
   await go('upload')
@@ -95,16 +98,15 @@ try {
   await page.getByRole('group', { name: 'மொழி' }).getByRole('button', { name: 'English' }).click()
   assert.equal(await page.getByRole('radio', { name: 'Principal' }).getAttribute('aria-checked'), 'true')
   await page.getByLabel('Mobile number').fill('9000000001')
-  await button('Send code').click()
-  await page.getByLabel('One-time code').fill('123456')
-  await button('Verify and sign in').click()
+  await page.getByLabel('PIN', { exact: true }).fill('123456')
+  await button('Sign in').click()
   await page.getByRole('heading', { name: 'School dashboard', exact: true }).waitFor()
-  console.log('PASS · the principal signs in with a number and code and lands on the school dashboard')
+  console.log('PASS · the principal signs in with a number and PIN and lands on the school dashboard')
 
   await page.setViewportSize({ width: 390, height: 844 })
   for (const route of ['', 'login/teacher']) {
     await go(route)
-    await page.getByRole('button', { name: route ? 'Send code' : 'My workspace', exact: true }).waitFor()
+    await page.getByRole('button', { name: route ? 'Sign in' : 'My workspace', exact: true }).waitFor()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     assert.ok(overflow <= 1, (route || 'The home page') + ' fits a phone screen')
   }

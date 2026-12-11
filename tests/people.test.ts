@@ -7,8 +7,11 @@ import os from 'node:os'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { createApp } from '../server/app'
-import type { Account, Student, Teacher } from '../src/auth/accounts'
+import type { IssuedPin } from '../server/people'
+import { SignInLimits, guessablePin, lockMs, newPin } from '../server/pins'
+import { demoPin, type Account, type Student, type Teacher } from '../src/auth/accounts'
 import { doubtGroupKey, textLanguage, worthSending, type DoubtView, type Lesson, type SchoolReport } from '../src/core'
+import { demoSignIn } from './demo-sign-in'
 
 /** A server on a temporary data folder, and requests made with one account's session. */
 async function school(t: TestContext, directory?: string) {
@@ -42,11 +45,16 @@ async function school(t: TestContext, directory?: string) {
     assert.equal(response.status, 200, JSON.stringify(body))
     return session(response.headers.get('set-cookie')!.split(';')[0])
   }
-  return { url, folder, stop, json, as: (accountId: string) => signIn({ accountId }), byPhone: (role: string, phone: string) => signIn({ role, phone, code: '123456' }) }
+  return {
+    url, folder, stop, json,
+    /** Signs in as one of the demo school's people. */
+    as: (accountId: string) => signIn(demoSignIn(accountId)),
+    withPin: (phone: string, pin: string) => signIn({ phone, pin }),
+  }
 }
 
-test('the principal adds teachers and students, who can then sign in with their mobile number', async (t) => {
-  const { url, json, as, byPhone, folder, stop } = await school(t)
+test('the principal adds teachers and students, who can then sign in with their mobile number and PIN', async (t) => {
+  const { url, as, withPin, folder, stop } = await school(t)
   const principal = await as('admin-revathi')
   const before = await principal.people()
   assert.equal(before.filter((person) => person.role === 'teacher').length, 5)
@@ -54,19 +62,18 @@ test('the principal adds teachers and students, who can then sign in with their 
 
   const added = await principal.post('/school/people', { role: 'student', name: '  Lakshmi   Priya ', phone: '+91 98765 43210', language: 'ta', classId: '9' })
   assert.equal(added.status, 201)
-  const lakshmi = await added.json() as Account
+  const { person: lakshmi, pin: lakshmiPin } = await added.json() as IssuedPin
   assert.match(lakshmi.id, /^student-[a-f0-9]{10}$/)
+  assert.match(lakshmiPin, /^\d{6}$/)
   assert.deepEqual([lakshmi.name, lakshmi.nameTa, lakshmi.phone, lakshmi.role === 'student' && lakshmi.classId], ['Lakshmi Priya', 'Lakshmi Priya', '9876543210', '9'])
   assert.match(lakshmi.color, /^#[0-9a-f]{6}$/)
   assert.ok(!lakshmi.featured, 'People the principal adds are not offered as sample accounts')
 
-  // The sign-in page checks the number before asking for the code.
-  assert.equal((await fetch(url + '/session/code', json({ role: 'student', phone: '9876543210' }))).status, 204)
-  assert.equal((await fetch(url + '/session/code', json({ role: 'teacher', phone: '9876543210' }))).status, 404, 'The number belongs to a student')
+  // The sign-in page offers only the sample accounts. A new student signs in with their number and their own PIN.
   const samples = await (await fetch(url + '/session/accounts')).json() as { accounts: Account[] }
   assert.deepEqual(samples.accounts.map((person) => person.id).sort(), ['admin-revathi', 'student-divya', 'student-karthik', 'student-priya',
     'teacher-kavitha', 'teacher-meena', 'teacher-senthil'])
-  const student = await byPhone('student', '9876543210')
+  const student = await withPin('9876543210', lakshmiPin)
   const lessons = await (await student.call('/lessons')).json() as Lesson[]
   assert.deepEqual(lessons.map((lesson) => lesson.id).sort(), ['demo-geometry', 'demo-linear'], 'A new Class 9 student sees the Class 9 lessons')
 
@@ -95,7 +102,8 @@ test('the principal adds teachers and students, who can then sign in with their 
     subjects: ['science', 'mathematics', 'science'], classIds: ['9', '5'], classTeacherOf: '9',
   })
   assert.equal(teacherResponse.status, 201)
-  const arul = await teacherResponse.json() as Teacher
+  const { person, pin: arulPin } = await teacherResponse.json() as IssuedPin
+  const arul = person as Teacher
   assert.deepEqual([arul.subjects, arul.classIds, arul.classTeacherOf, arul.nameTa], [['mathematics', 'science'], ['5', '9'], '9', 'அருள் செல்வன்'])
   const after = await principal.people()
   const kavitha = after.find((person) => person.id === 'teacher-kavitha') as Teacher
@@ -120,11 +128,12 @@ test('the principal adds teachers and students, who can then sign in with their 
   const saved = JSON.parse(await readFile(path.join(folder, 'people.json'), 'utf8'))
   assert.equal(saved.version, 1)
   assert.equal(saved.people.length, 23 + 2, 'The demonstration school and the two people added')
-  await again.byPhone('teacher', '8765432109')
+  assert.deepEqual(Object.keys(saved.pins).sort(), [lakshmi.id, arul.id].sort(), 'Only the two people added have their own PIN')
+  await again.withPin('8765432109', arulPin)
 })
 
 test('the principal can put people in any class from 1 to 10, one class for each standard', async (t) => {
-  const { as, byPhone } = await school(t)
+  const { as, withPin } = await school(t)
   const principal = await as('admin-revathi')
   for (const classId of ['11', '0', '05', '9-A', '7 ', 'A', '']) {
     const response = await principal.post('/school/people', { role: 'student', name: 'Ravi', phone: '9876543211', language: 'en', classId })
@@ -135,28 +144,30 @@ test('the principal can put people in any class from 1 to 10, one class for each
   // No one is in Class 7 yet. Its student has no lessons until a Class 7 lesson is published.
   const student = await principal.post('/school/people', { role: 'student', name: 'Ravi Kumar', phone: '9876543211', language: 'en', classId: '7' })
   assert.equal(student.status, 201)
-  const ravi = await student.json() as Account
-  assert.deepEqual(await (await (await byPhone('student', '9876543211')).call('/lessons')).json(), [])
+  const { person: ravi, pin: raviPin } = await student.json() as IssuedPin
+  assert.deepEqual(await (await (await withPin('9876543211', raviPin)).call('/lessons')).json(), [])
 
   // A teacher's classes are kept in order, and a new class teacher takes over the class.
   const teacher = await principal.post('/school/people', {
     role: 'teacher', name: 'Nandhini Ram', phone: '8765432100', language: 'en', subjects: ['science'], classIds: ['10', '7', '9', '7'], classTeacherOf: '10',
   })
   assert.equal(teacher.status, 201)
-  const nandhini = await teacher.json() as Teacher
+  const { person: added, pin: nandhiniPin } = await teacher.json() as IssuedPin
+  const nandhini = added as Teacher
   assert.deepEqual([nandhini.classIds, nandhini.classTeacherOf], [['7', '9', '10'], '10'])
   const senthil = (await principal.people()).find((person) => person.id === 'teacher-senthil') as Teacher
   assert.equal(senthil.classTeacherOf, undefined, 'Senthil is no longer the class teacher of Class 10')
-  const seen = await (await byPhone('teacher', '8765432100')).people()
+  const seen = await (await withPin('8765432100', nandhiniPin)).people()
   assert.ok(seen.some((person) => person.id === ravi.id), 'She sees the students of Class 7')
   assert.ok(!seen.some((person) => person.id === 'student-priya'), 'She does not teach Class 5')
 })
 
 test('the principal changes a teacher’s classes and a student’s class, and people who are signed in see it at once', async (t) => {
-  const { url, json, as, byPhone, folder, stop } = await school(t)
+  const { url, json, as, withPin, folder, stop } = await school(t)
   const principal = await as('admin-revathi')
   const kavitha = await as('teacher-kavitha')
-  const ravi = await (await principal.post('/school/people', { role: 'student', name: 'Ravi Kumar', phone: '9876543211', language: 'en', classId: '7' })).json() as Student
+  const { person, pin } = await (await principal.post('/school/people', { role: 'student', name: 'Ravi Kumar', phone: '9876543211', language: 'en', classId: '7' })).json() as IssuedPin
+  const ravi = person as Student
   assert.ok(!(await kavitha.people()).some((person) => person.id === ravi.id), 'Kavitha does not teach Class 7 yet')
 
   const put = (id: string, body: unknown, who = principal) => who.call('/school/people/' + id, json(body, 'PUT'))
@@ -172,13 +183,13 @@ test('the principal changes a teacher’s classes and a student’s class, and p
   assert.ok((await kavitha.people()).some((person) => person.id === ravi.id), 'Her next request already sees Class 7')
   assert.ok(!(await principal.people()).some((person) => person.role === 'teacher' && person.classTeacherOf === '9'), 'Class 9 has no class teacher now')
 
-  // The student moves to Class 9 with a new number. The old number no longer signs in.
+  // The student moves to Class 9 with a new number and keeps their PIN. The old number no longer signs in.
   const moved = await put(ravi.id, { role: 'student', name: 'Ravi Kumar', phone: '98765 43299', language: 'ta', classId: '9' })
   assert.equal(moved.status, 200)
   const student = await moved.json() as Student
   assert.deepEqual([student.id, student.classId, student.phone, student.language], [ravi.id, '9', '9876543299', 'ta'])
-  assert.equal((await fetch(url + '/session/code', json({ role: 'student', phone: '9876543211' }))).status, 404)
-  const lessons = await (await (await byPhone('student', '9876543299')).call('/lessons')).json() as Lesson[]
+  assert.equal((await fetch(url + '/session', json({ phone: '9876543211', pin }))).status, 401)
+  const lessons = await (await (await withPin('9876543299', pin)).call('/lessons')).json() as Lesson[]
   assert.deepEqual(lessons.map((lesson) => lesson.id).sort(), ['demo-geometry', 'demo-linear'], 'In Class 9 he sees the Class 9 lessons')
 
   const problems: [string, unknown, number, RegExp][] = [
@@ -203,6 +214,106 @@ test('the principal changes a teacher’s classes and a student’s class, and p
   assert.equal((restored.find((person) => person.id === ravi.id) as Student).classId, '9')
 })
 
+test('each person signs in with their own PIN, which only the principal sees, once, and can reset', async (t) => {
+  const { url, json, as, withPin, folder, stop } = await school(t)
+  const principal = await as('admin-revathi')
+  const signIn = (body: unknown) => fetch(url + '/session', json(body))
+  const { person: ravi, pin } = await (await principal.post('/school/people', { role: 'student', name: 'Ravi Kumar', phone: '9876543211', language: 'en', classId: '9' })).json() as IssuedPin
+  assert.ok(/^\d{6}$/.test(pin) && !guessablePin(pin))
+  const wrongPin = pin === '482913' ? '482914' : '482913'
+
+  // Only their own PIN signs them in. A number nobody has gets the same answer as a wrong PIN.
+  assert.equal((await signIn({ phone: '9876543211', pin: demoPin })).status, 401, 'The demo PIN is not theirs')
+  const wrong = await signIn({ phone: '9876543211', pin: wrongPin })
+  const unknown = await signIn({ phone: '9876500000', pin })
+  assert.deepEqual([wrong.status, unknown.status], [401, 401])
+  assert.deepEqual(await wrong.json(), await unknown.json())
+  assert.equal((await signIn({ accountId: ravi.id })).status, 404, 'Only the sample accounts open with one click')
+  for (const body of [{ phone: '9876543211', pin: '12345' }, { phone: '9876543211', pin: 'abcdef' }, { phone: '98765', pin }, { role: 'student', phone: '9876543211', code: pin }]) {
+    assert.equal((await signIn(body)).status, 400, JSON.stringify(body))
+  }
+  const signedIn = await withPin('9876543211', pin)
+  assert.equal((await (await signedIn.call('/session')).json()).account.id, ravi.id)
+
+  // The principal's list says who has their own PIN. No answer includes a PIN or its hash after this, and the file keeps only the hash.
+  const listed = await principal.people()
+  assert.ok(listed.find((person) => person.id === ravi.id)?.pinIssuedAt)
+  assert.equal(listed.find((person) => person.id === 'student-karthik')?.pinIssuedAt, undefined)
+  assert.ok(!/hash|salt/u.test(JSON.stringify(listed)))
+  const file = await readFile(path.join(folder, 'people.json'), 'utf8')
+  const savedPins = JSON.parse(file).pins
+  assert.ok(!file.includes(`"${pin}"`) && !JSON.stringify(savedPins).includes(pin) && savedPins[ravi.id].hash)
+
+  // After five wrong PINs, the number waits, even with the right PIN. Numbers nobody has wait too.
+  for (let index = 0; index < 5; index++) assert.equal((await signIn({ phone: '9876543211', pin: wrongPin })).status, 401)
+  const locked = await signIn({ phone: '9876543211', pin })
+  assert.equal(locked.status, 429)
+  assert.match((await locked.json()).error, /Try again in 15 minutes, or ask the principal for a new PIN/)
+  assert.ok(Number(locked.headers.get('retry-after')) > 890)
+  for (let index = 0; index < 4; index++) await signIn({ phone: '9876500000', pin: wrongPin })
+  assert.equal((await signIn({ phone: '9876500000', pin })).status, 429)
+
+  // Only the principal makes a new PIN, for teachers and students. It ends their sessions and the wait.
+  const kavitha = await as('teacher-kavitha')
+  assert.equal((await kavitha.post('/school/people/' + ravi.id + '/pin', {})).status, 403)
+  assert.equal((await principal.post('/school/people/admin-revathi/pin', {})).status, 403)
+  assert.equal((await principal.post('/school/people/student-nobody/pin', {})).status, 404)
+  const reset = await principal.post('/school/people/' + ravi.id + '/pin', {})
+  assert.equal(reset.status, 200)
+  const { person: again, pin: freshPin } = await reset.json() as IssuedPin
+  assert.ok(again.id === ravi.id && again.pinIssuedAt && freshPin !== pin)
+  assert.equal((await signedIn.call('/lessons')).status, 401, 'Ravi is signed out everywhere')
+  assert.equal((await signIn({ phone: '9876543211', pin })).status, 401, 'The old PIN no longer works')
+  await withPin('9876543211', freshPin)
+
+  // A sample account given its own PIN is no longer offered with one click, and its sessions end.
+  const karthik = await as('student-karthik')
+  const { pin: karthikPin } = await (await principal.post('/school/people/student-karthik/pin', {})).json() as IssuedPin
+  assert.equal((await karthik.call('/lessons')).status, 401)
+  assert.equal((await signIn({ accountId: 'student-karthik' })).status, 404)
+  const samples = await (await fetch(url + '/session/accounts')).json() as { accounts: Account[] }
+  assert.ok(!samples.accounts.some((person) => person.id === 'student-karthik') && samples.accounts.some((person) => person.id === 'student-priya'))
+  assert.equal((await signIn({ phone: '9000000202', pin: demoPin })).status, 401)
+  await withPin('9000000202', karthikPin)
+  await withPin('9000000209', demoPin)
+
+  // PINs survive a restart. Removing a person removes their PIN.
+  await stop()
+  const restarted = await school(t, folder)
+  await restarted.withPin('9876543211', freshPin)
+  await restarted.withPin('9000000202', karthikPin)
+  const principalAgain = await restarted.as('admin-revathi')
+  assert.equal((await principalAgain.call('/school/people/' + ravi.id, { method: 'DELETE' })).status, 204)
+  assert.equal(JSON.parse(await readFile(path.join(folder, 'people.json'), 'utf8')).pins[ravi.id], undefined)
+  assert.equal((await fetch(restarted.url + '/session', json({ phone: '9876543211', pin: freshPin }))).status, 401)
+})
+
+test('a number waits 15 minutes after five tries without signing in, and new PINs are never easy to guess', () => {
+  let now = 0
+  const limits = new SignInLimits(() => now)
+  for (let index = 0; index < 5; index++) assert.equal(limits.attempt('9876543210'), 0, 'Five tries are allowed')
+  assert.equal(limits.attempt('9876543210'), lockMs, 'The sixth waits, even when sent at the same time')
+  now += lockMs - 1000
+  assert.equal(limits.attempt('9876543210'), 1000)
+  now += 1000
+  assert.equal(limits.attempt('9876543210'), 0, 'The wait is over, and the count starts again')
+  for (let index = 0; index < 4; index++) assert.equal(limits.attempt('9876543210'), 0)
+  assert.ok(limits.attempt('9876543210') > 0)
+
+  for (let index = 0; index < 4; index++) limits.attempt('9000000101')
+  now += lockMs
+  for (let index = 0; index < 5; index++) assert.equal(limits.attempt('9000000101'), 0, 'Tries older than 15 minutes are forgotten')
+  limits.clear('9000000101')
+  assert.equal(limits.attempt('9000000101'), 0, 'Signing in, or a new PIN from the principal, ends the wait')
+
+  for (const pin of ['000000', '999999', '123456', '654321', '135791', '890123']) assert.ok(guessablePin(pin), pin)
+  for (const pin of ['482913', '112233', '123457', '121212']) assert.ok(!guessablePin(pin), pin)
+  for (let index = 0; index < 2000; index++) {
+    const pin = newPin()
+    assert.ok(/^\d{6}$/.test(pin) && !guessablePin(pin), pin)
+  }
+})
+
 test('people and questions saved when classes had sections move to the class for their standard', async (t) => {
   const folder = await mkdtemp(path.join(os.tmpdir(), 'kuralvizhi-people-'))
   t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }))
@@ -210,8 +321,8 @@ test('people and questions saved when classes had sections move to the class for
   await writeFile(path.join(folder, 'people.json'), JSON.stringify({
     version: 1,
     people: [
-      { ...person, id: 'admin-revathi', role: 'admin', name: 'Revathi Sundaram', phone: '9000000001' },
-      { ...person, id: 'teacher-kavitha', role: 'teacher', name: 'Kavitha Raman', phone: '9000000101', subjects: ['mathematics'], classIds: ['5-A', '9-A', '10-B', '11-D'], classTeacherOf: '11-D' },
+      { ...person, id: 'admin-revathi', role: 'admin', name: 'Revathi Sundaram', phone: '9000000001', featured: true },
+      { ...person, id: 'teacher-kavitha', role: 'teacher', name: 'Kavitha Raman', phone: '9000000101', featured: true, subjects: ['mathematics'], classIds: ['5-A', '9-A', '10-B', '11-D'], classTeacherOf: '11-D' },
       { ...person, id: 'student-karthik', role: 'student', name: 'Karthik M', phone: '9000000202', classId: '9-A' },
       { ...person, id: 'student-old', role: 'student', name: 'Old Student', phone: '9876543210', classId: '11-C' },
     ],
@@ -220,12 +331,13 @@ test('people and questions saved when classes had sections move to the class for
     id: 'q-legacy', studentId: 'student-karthik', classId: '9-A', lessonId: 'demo-linear', lessonKind: 'board', lessonTitle: 'Linear Equations',
     subjectId: 'mathematics', grade: 9, question: 'Why do we subtract seven?', language: 'en', reason: 'student', askedAt: new Date().toISOString(), status: 'open',
   }]))
-  const { as } = await school(t, folder)
+  const { as, withPin } = await school(t, folder)
   const people = await (await as('admin-revathi')).people()
   const kavitha = people.find((item) => item.id === 'teacher-kavitha') as Teacher
   assert.deepEqual([kavitha.classIds, kavitha.classTeacherOf], [['5', '9', '10'], undefined], 'Class 11 is no longer offered')
   assert.equal((people.find((item) => item.id === 'student-karthik') as Student).classId, '9')
   assert.equal((people.find((item) => item.id === 'student-old') as Student).classId, '11', 'Kept, for the principal to move to a class')
+  await withPin('9876543210', demoPin) // People added before PINs existed sign in with the demo PIN until they get their own.
   const [question] = await (await as('teacher-kavitha')).doubts()
   assert.deepEqual([question.id, question.classId, question.teachers.map((item) => item.name)], ['q-legacy', '9', ['Kavitha Raman']])
 })

@@ -14,6 +14,7 @@ import {
   createDemoLessons, parseVoiceCommand, skippedStep,
   type DoubtView, type TutorReply, type TutorRequest, type VideoLesson,
 } from '../src/core'
+import { demoSignIn } from './demo-sign-in'
 
 // Explaining what the teacher skipped: the skipped steps in a class video's notes, and AI explanations for
 // board lessons when the teacher's saved explanations do not answer a question.
@@ -91,7 +92,7 @@ async function service(t: TestContext, tutor: Tutor | null) {
   const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/api'
   const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   return async (accountId: string) => {
-    const response = await fetch(url + '/session', json({ accountId }))
+    const response = await fetch(url + '/session', json(demoSignIn(accountId)))
     const cookie = response.headers.get('set-cookie')!.split(';')[0]
     return (route: string, body?: unknown) => fetch(url + route, body === undefined ? { headers: { cookie } } : { ...json(body), headers: { cookie, 'content-type': 'application/json' } })
   }
