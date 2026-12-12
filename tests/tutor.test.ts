@@ -172,9 +172,18 @@ test('a Gemini model that does not reply in time gives way to the next one, so a
     const signal = init!.signal!
     const model = models.shift() ?? 'hangs'
     if (model === 'unreachable') throw new TypeError('fetch failed')
-    if (model === 'hangs') return new Promise<Response>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    // The wait's own timer does not keep Node running; a real request's open connection does, so a timer stands in for it.
+    const connection = () => {
+      const open = setTimeout(() => undefined, 10_000)
+      signal.addEventListener('abort', () => clearTimeout(open))
+    }
+    if (model === 'hangs') {
+      connection()
+      return new Promise<Response>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    }
     const headers = { 'content-type': 'application/json' }
     if (model === 'unfinished') {
+      connection()
       return new Response(new ReadableStream({
         start(controller) {
           controller.enqueue(new TextEncoder().encode('{"candidates": ['))
