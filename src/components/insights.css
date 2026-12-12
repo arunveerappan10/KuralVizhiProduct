@@ -90,6 +90,14 @@
 .ci-error { display: flex; gap: 8px; align-items: flex-start; margin: 1rem 0 0; padding: .6rem .8rem; border-radius: 10px; background: #fbecea; color: #8f2d27; font-size: .88rem; line-height: 1.5; }
 .ci-error svg { flex-shrink: 0; margin-top: 2px; }
 .ci-footer { margin: 1.4rem 0 0; }
+/* The teacher's spoken class briefing. */
+.ci-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
+.ci-button.ci-primary { border-color: var(--qm-accent); background: var(--qm-accent); color: #fff; }
+.ci-button.ci-primary:hover { background: #0d5a45; }
+.ci-brief { margin-top: 1.2rem; padding: 14px 16px; border-left: 3px solid var(--qm-accent); border-radius: 0 12px 12px 0; background: color-mix(in srgb, var(--qm-accent) 6%, var(--qm-paper)); }
+.ci-brief h2 { margin: 0 0 6px; color: var(--qm-muted); font-size: .76rem; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+.ci-brief p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.ci-brief .ci-brief-note { margin-top: 6px; color: var(--qm-muted); font-size: .86rem; }
 .ci-spin { animation: ci-spin 1s linear infinite; }
 @keyframes ci-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ci-spin { animation: none; } }
@@ -101,6 +109,8 @@
   .qm-saved-note { grid-column: 1 / -1; }
   .qm-saved-value { font-size: 2.4rem; }
   .ci-head { flex-direction: column; }
+  .ci-actions { justify-content: flex-start; }
+  .ci-actions .ci-button { white-space: normal; }
 }
 html[data-contrast="high"] :is(.qm, .qm-saved, .ci-page) { --qm-muted: #2d3a35; --qm-line: #6f7d76; --qm-context: #5f7067; }
 @media (forced-colors: active) {

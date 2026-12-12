@@ -243,6 +243,12 @@ test('Tamil answers are Tamil throughout', () => {
     '3 மாணவர் கேள்விகள் ஆசிரியரின் பதிலுக்காகக் காத்திருக்கின்றன. மீனா லட்சுமி 2 கேள்விகளுக்கும், கவிதா ராமன் 1 கேள்விக்கும் பதில் சொல்லலாம். 1 கேள்விக்குப் பதில் சொல்ல ஆசிரியர் இல்லை; மாணவரின் வகுப்பில் அந்தப் பாடப்பிரிவை யாரும் கற்பிக்கவில்லை.')
   assert.equal(answer({ kind: 'notStarted', lessonId: 'demo-fractions' }, tamil).text,
     '5ஆம் வகுப்பு மாணவர்கள் 6 பேரில் 2 பேர் “பின்னங்களைக் கூட்டுதல்” பாடத்தை இன்னும் திறக்கவில்லை: அர்ஜுன் கே, நிலா வி.')
+  // One of something is singular in Tamil.
+  const one = { ...tamil, waiting: { total: 1, unassigned: 0, byTeacher: [] }, saved: { ...tamil.saved!, answered: 1, sent: 1 } }
+  assert.equal(answerSchoolQuestion({ kind: 'waiting' }, one, true).text, '1 மாணவர் கேள்வி ஆசிரியரின் பதிலுக்காகக் காத்திருக்கிறது.')
+  assert.ok(answerSchoolQuestion({ kind: 'saved' }, one, true).text.includes('குரல்விழி 1 கேள்விக்குப் பதில் சொன்னது; 1 கேள்வி ஆசிரியர்களுக்குச் சென்றது.'))
+  assert.equal(answerSchoolQuestion({ kind: 'inactive', grade: 10 }, tamil, true).text, '10ஆம் வகுப்பில் உள்ள ஒரே மாணவரான திவ்யா பி கடந்த 7 நாட்களில் குரல்விழியைப் பயன்படுத்தவில்லை.')
+  assert.equal(answer({ kind: 'inactive', grade: 10 }).text, 'The only student in Class 10, Divya P, has not used KuralVizhi in the last 7 days.')
   assert.ok(answer({ kind: 'briefing' }, tamil).text.startsWith('வணக்கம், ரேவதி. கல்வி மாதிரி மேல்நிலைப் பள்ளி: இன்றைய சுருக்கம். 9 மாணவர்கள், 3 ஆசிரியர்கள்.'))
   const questions: SchoolQuestion[] = [
     { kind: 'briefing' }, { kind: 'attention' }, { kind: 'waiting' }, { kind: 'saved' }, { kind: 'progress' }, { kind: 'best' }, { kind: 'behind' },

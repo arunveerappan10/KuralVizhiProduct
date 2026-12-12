@@ -105,6 +105,35 @@ try {
   await context.close()
   console.log('PASS · Class insights fit a phone screen and open the lesson')
 
+  // The class briefing is read aloud and shown: the week's time saved, the questions waiting, and the part to re-teach.
+  {
+    const { context: briefed, page: insights } = await open('teacher-kavitha')
+    await briefed.addInitScript(() => {
+      window.spoken = []
+      window.speechSynthesis.getVoices = () => []
+      window.speechSynthesis.speak = utterance => {
+        window.spoken.push({ text: utterance.text, lang: utterance.lang })
+        setTimeout(() => utterance.onend?.(), 10)
+      }
+      window.speechSynthesis.cancel = () => {}
+    })
+    await insights.goto(url('insights'))
+    await insights.getByRole('heading', { name: 'Where your class got lost', exact: true }).waitFor()
+    await insights.getByRole('button', { name: 'Hear my class briefing', exact: true }).click()
+    await insights.waitForFunction(() => window.spoken.some(item => item.text.includes('Re-teach this part.')))
+    const said = (await insights.evaluate(() => window.spoken)).map(item => item.text).join(' ')
+    assert.match(said, /^Good (?:morning|afternoon|evening), Kavitha\. Here is your class briefing\./)
+    assert.match(said, /KuralVizhi saved you about .+ this week\.|Your students asked KuralVizhi/)
+    assert.match(said, /\d+ questions? (?:is|are) waiting for your answer\.|No questions are waiting for your answer\./)
+    // Quotation marks are shown but not spoken.
+    assert.match(said, /your students got lost most at [^“”]+ in [^“”]+: \d+ questions? from \d+ students?\. Re-teach this part\./)
+    const brief = insights.getByRole('region', { name: 'Your class briefing' })
+    await brief.getByText('Re-teach this part.', { exact: false }).waitFor()
+    assert.ok(await fitsScreen(insights), 'The briefing fits the page')
+    await briefed.close()
+    console.log('PASS · the teacher hears a class briefing: the week’s time saved, the questions waiting and the part to re-teach')
+  }
+
   // The principal sees the school's time saved, the lesson part with the most questions, and the map in a lesson's panel.
   const { context: office, page: dashboard } = await open('admin-revathi')
   await dashboard.goto(url('school'))

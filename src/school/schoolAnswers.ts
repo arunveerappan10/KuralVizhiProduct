@@ -120,6 +120,8 @@ const percent = (value: number) => Math.round(value * 100) + '%'
 /** "1 student", "3 students". */
 const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`
 const join = (...parts: string[]) => parts.filter(Boolean).join(' ')
+/** A count of questions in Tamil: "1 கேள்வி", "3 கேள்விகள்". */
+const questionsTa = (n: number) => (n === 1 ? '1 கேள்வி' : `${n} கேள்விகள்`)
 
 /** "A", "A and B", "A, B and C", or the first few "and 3 more". */
 function andList(items: string[], limit = 6): string {
@@ -159,7 +161,10 @@ function studyTime(ms: number, tamil: boolean): string {
 }
 
 /** Teacher time saved: "45 minutes", "1 hour 18 minutes". Speech is split at full stops, so there are no decimals. */
-const savedFor = (minutes: number, tamil: boolean) => studyTime(minutes * 60000, tamil)
+export const spokenMinutes = (minutes: number, tamil: boolean) => studyTime(minutes * 60000, tamil)
+
+/** The greeting for the hour where the listener is. */
+export const greetingFor = (hour: number) => (hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening')
 
 /** Questions to try, with a real class and teacher of the school. */
 export function exampleQuestions(names: { grade?: number; teacher?: string }, tamil: boolean): string[] {
@@ -224,19 +229,19 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
           `வணக்கம், ${facts.principal}. ${facts.school}: இன்றைய சுருக்கம்.`,
           `${totals.students} மாணவர்கள், ${totals.teachers} ஆசிரியர்கள்.`,
           `கடந்த 7 நாட்களில் ${totals.active} மாணவர்கள் குரல்விழியைப் பயன்படுத்தினர்; சராசரி முன்னேற்றம் ${percent(facts.progress)}.`,
-          `மாணவர்கள் ${totals.questions} கேள்விகள் கேட்டனர்${waiting.total ? `; அவற்றில் ${waiting.total} ஆசிரியரின் பதிலுக்காகக் காத்திருக்கின்றன` : ''}.`,
+          `மாணவர்கள் ${questionsTa(totals.questions)} கேட்டனர்${waiting.total ? `; அவற்றில் ${waiting.total} ஆசிரியரின் பதிலுக்காகக் ${waiting.total === 1 ? 'காத்திருக்கிறது' : 'காத்திருக்கின்றன'}` : ''}.`,
           attention(),
-          saved ? `இந்த வாரம் குரல்விழி ஆசிரியர்களுக்குச் சுமார் ${savedFor(saved, true)} மிச்சப்படுத்தியது.` : '',
+          saved ? `இந்த வாரம் குரல்விழி ஆசிரியர்களுக்குச் சுமார் ${spokenMinutes(saved, true)} மிச்சப்படுத்தியது.` : '',
         ) }
       }
-      const greeting = facts.hour < 12 ? 'Good morning' : facts.hour < 17 ? 'Good afternoon' : 'Good evening'
+      const greeting = greetingFor(facts.hour)
       return { text: join(
         `${greeting}, ${facts.principal}. Here is today’s briefing for ${facts.school}.`,
         `${count(totals.students, 'student', 'students')} and ${count(totals.teachers, 'teacher', 'teachers')}.`,
         `${count(totals.active, 'student', 'students')} used KuralVizhi in the last 7 days, and average progress is ${percent(facts.progress)}.`,
         `Students asked ${count(totals.questions, 'question', 'questions')}${waiting.total ? `, and ${waiting.total} ${waiting.total === 1 ? 'is' : 'are'} waiting for a teacher` : ''}.`,
         attention(),
-        saved ? `KuralVizhi saved teachers about ${savedFor(saved, false)} this week.` : '',
+        saved ? `KuralVizhi saved teachers about ${spokenMinutes(saved, false)} this week.` : '',
       ) }
     }
 
@@ -260,7 +265,7 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
         : `${andList(top.map((item) => `${item.name} can answer ${item.count}`))}.`
       return {
         text: join(say(`${count(total, 'student question is', 'student questions are')} waiting for a teacher’s answer.`,
-          `${total} மாணவர் கேள்விகள் ஆசிரியரின் பதிலுக்காகக் காத்திருக்கின்றன.`), who, nobody),
+          total === 1 ? '1 மாணவர் கேள்வி ஆசிரியரின் பதிலுக்காகக் காத்திருக்கிறது.' : `${total} மாணவர் கேள்விகள் ஆசிரியரின் பதிலுக்காகக் காத்திருக்கின்றன.`), who, nobody),
         more: tabMore('teachers'),
       }
     }
@@ -272,10 +277,10 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
           'கடந்த 7 நாட்களில் மாணவர்கள் குரல்விழியிடம் கேள்வி எதுவும் கேட்கவில்லை; அதனால் இன்னும் ஆசிரியர் நேரம் மிச்சமாகவில்லை.') }
       }
       return { text: tamil
-        ? join(saved.minutes ? `இந்த வாரம் குரல்விழி ஆசிரியர்களுக்குச் சுமார் ${savedFor(saved.minutes, true)} மிச்சப்படுத்தியது.` : '',
-          `கடந்த 7 நாட்களில் மாணவர்கள் ${saved.asked} கேள்விகள் கேட்டனர்: குரல்விழி ${saved.answered} கேள்விகளுக்குப் பதில் சொன்னது; ${saved.sent} கேள்விகள் ஆசிரியர்களுக்குச் சென்றன.`,
+        ? join(saved.minutes ? `இந்த வாரம் குரல்விழி ஆசிரியர்களுக்குச் சுமார் ${spokenMinutes(saved.minutes, true)} மிச்சப்படுத்தியது.` : '',
+          `கடந்த 7 நாட்களில் மாணவர்கள் ${questionsTa(saved.asked)} கேட்டனர்: குரல்விழி ${saved.answered === 1 ? '1 கேள்விக்குப்' : `${saved.answered} கேள்விகளுக்குப்`} பதில் சொன்னது; ${saved.sent === 1 ? '1 கேள்வி ஆசிரியர்களுக்குச் சென்றது' : `${saved.sent} கேள்விகள் ஆசிரியர்களுக்குச் சென்றன`}.`,
           `ஒவ்வொரு பதிலும் ஆசிரியரின் ${minutesPerQuestion} நிமிட நேரமாகக் கணக்கிடப்படுகிறது.`)
-        : join(saved.minutes ? `KuralVizhi saved teachers about ${savedFor(saved.minutes, false)} this week.` : '',
+        : join(saved.minutes ? `KuralVizhi saved teachers about ${spokenMinutes(saved.minutes, false)} this week.` : '',
           `In the last 7 days, students asked ${count(saved.asked, 'question', 'questions')}: KuralVizhi answered ${saved.answered} and sent ${saved.sent} to teachers.`,
           `Each answer counts as ${minutesPerQuestion} minutes, the time a teacher takes to answer one student.`) }
     }
@@ -330,7 +335,7 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
             `“${lesson.title}” பாடத்தின் எந்தப் பகுதியைப் பற்றியும் மாணவர்கள் இன்னும் கேட்கவில்லை.`), more: lessonMore(lesson) }
         }
         return { text: say(`In “${lesson.title}”, students asked the most at “${part.where}”: ${count(part.questions, 'question', 'questions')} from ${count(part.students, 'student', 'students')}. It may need re-teaching.`,
-          `“${lesson.title}” பாடத்தில் “${part.where}” பகுதியில் மாணவர்கள் மிக அதிகமாகக் கேள்வி கேட்டனர்: ${part.students} பேர், ${part.questions} கேள்விகள். அதை மீண்டும் கற்பிக்கலாம்.`), more: lessonMore(lesson) }
+          `“${lesson.title}” பாடத்தில் “${part.where}” பகுதியில் மாணவர்கள் மிக அதிகமாகக் கேள்வி கேட்டனர்: ${part.students} பேர், ${questionsTa(part.questions)}. அதை மீண்டும் கற்பிக்கலாம்.`), more: lessonMore(lesson) }
       }
       const [first, second] = facts.lost
       if (!first) {
@@ -340,9 +345,9 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
       return {
         text: join(say(
           `${first.grade !== undefined ? `Students in ${classEn(first.grade)}` : 'Students'} asked the most at “${first.where}” in “${first.title}”: ${count(first.questions, 'question', 'questions')} from ${count(first.students, 'student', 'students')}. It may need re-teaching.`,
-          `${first.grade !== undefined ? classTa(first.grade) + ' ' : ''}மாணவர்கள் “${first.title}” பாடத்தின் “${first.where}” பகுதியில் மிக அதிகமாகக் கேள்வி கேட்டனர்: ${first.students} பேர், ${first.questions} கேள்விகள். அதை மீண்டும் கற்பிக்கலாம்.`),
+          `${first.grade !== undefined ? classTa(first.grade) + ' ' : ''}மாணவர்கள் “${first.title}” பாடத்தின் “${first.where}” பகுதியில் மிக அதிகமாகக் கேள்வி கேட்டனர்: ${first.students} பேர், ${questionsTa(first.questions)}. அதை மீண்டும் கற்பிக்கலாம்.`),
         second ? say(`Next is “${second.where}” in “${second.title}”, with ${count(second.questions, 'question', 'questions')}.`,
-          `அடுத்து, “${second.title}” பாடத்தின் “${second.where}” பகுதியில் ${second.questions} கேள்விகள்.`) : ''),
+          `அடுத்து, “${second.title}” பாடத்தின் “${second.where}” பகுதியில் ${questionsTa(second.questions)}.`) : ''),
         more: lessonMore({ id: first.lessonId, title: first.title }),
       }
     }
@@ -356,6 +361,10 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
         if (!names.length) {
           return { text: say(`Every student in ${classEn(item.grade)} used KuralVizhi in the last 7 days.`,
             `${classTa(item.grade, 'in')} எல்லா மாணவர்களும் கடந்த 7 நாட்களில் குரல்விழியைப் பயன்படுத்தினர்.`), more: classMore(item) }
+        }
+        if (item.students === 1) {
+          return { text: say(`The only student in ${classEn(item.grade)}, ${names[0]}, has not used KuralVizhi in the last 7 days.`,
+            `${classTa(item.grade, 'in')} உள்ள ஒரே மாணவரான ${names[0]} கடந்த 7 நாட்களில் குரல்விழியைப் பயன்படுத்தவில்லை.`), more: classMore(item) }
         }
         return { text: say(`${names.length} of ${item.students} students in ${classEn(item.grade)} ${names.length === 1 ? 'has' : 'have'} not used KuralVizhi in the last 7 days: ${andList(names)}.`,
           `${classTa(item.grade, 'in')} ${item.students} மாணவர்களில் ${names.length} பேர் கடந்த 7 நாட்களில் குரல்விழியைப் பயன்படுத்தவில்லை: ${tamilList(names)}.`), more: classMore(item) }
@@ -372,7 +381,7 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
       return {
         text: join(say(`${away.length} of ${facts.totals.students} students ${away.length === 1 ? 'has' : 'have'} not used KuralVizhi in the last 7 days.`,
           `${facts.totals.students} மாணவர்களில் ${away.length} பேர் கடந்த 7 நாட்களில் குரல்விழியைப் பயன்படுத்தவில்லை.`), ...byClass,
-        rest > 0 ? say(`There are more in ${count(rest, 'other class', 'other classes')}.`, `மேலும் ${rest} வகுப்புகளிலும் உள்ளனர்.`) : ''),
+        rest > 0 ? say(`There are more in ${count(rest, 'other class', 'other classes')}.`, rest === 1 ? 'மேலும் 1 வகுப்பிலும் உள்ளனர்.' : `மேலும் ${rest} வகுப்புகளிலும் உள்ளனர்.`) : ''),
         more: tabMore('students'),
       }
     }
@@ -404,7 +413,7 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
       const rest = gaps.length - 2
       return {
         text: join(...gaps.slice(0, 2).map(notOpened), rest > 0 ? say(`${count(rest, 'more lesson has', 'more lessons have')} students who have not opened ${rest === 1 ? 'it' : 'them'}.`,
-          `மேலும் ${rest} பாடங்களைச் சில மாணவர்கள் இன்னும் திறக்கவில்லை.`) : ''),
+          rest === 1 ? 'மேலும் 1 பாடத்தைச் சில மாணவர்கள் இன்னும் திறக்கவில்லை.' : `மேலும் ${rest} பாடங்களைச் சில மாணவர்கள் இன்னும் திறக்கவில்லை.`) : ''),
         more: lessonMore(gaps[0]),
       }
     }
@@ -419,7 +428,7 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
       }
       return {
         text: tamil
-          ? join(`${classTa(item.grade, 'in')} ${item.students} மாணவர்கள் உள்ளனர்.`,
+          ? join(item.students === 1 ? `${classTa(item.grade, 'in')} 1 மாணவர் உள்ளார்.` : `${classTa(item.grade, 'in')} ${item.students} மாணவர்கள் உள்ளனர்.`,
             `கடந்த 7 நாட்களில் அவர்களில் ${item.active} பேர் குரல்விழியைப் பயன்படுத்தினர்; சராசரி முன்னேற்றம் ${percent(item.progress)}.`,
             item.lessons ? `அவர்கள் பார்க்கக்கூடிய பாடங்கள்: ${item.lessons}.` : 'இன்னும் வெளியிட்ட பாடங்கள் இல்லை.',
             item.classTeacher ? `வகுப்பாசிரியர்: ${item.classTeacher}.` : 'வகுப்பாசிரியர் இல்லை.',
@@ -477,7 +486,7 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
             ? `${teacher.name} ${classesTa(teacher.grades, 'in')} ${teacher.subjects.join(', ')} கற்பிக்கிறார்${teacher.classTeacherOf ? `; ${classTa(teacher.classTeacherOf, 'of')} வகுப்பாசிரியர்` : ''}.`
             : `${teacher.name} ${teacher.subjects.join(', ')} கற்பிக்கிறார்; இன்னும் வகுப்புகள் இல்லை.`,
           `வெளியிட்ட பாடங்கள் ${teacher.published}${teacher.drafts ? `, வரைவுகள் ${teacher.drafts}` : ''}; ${teacher.reached} மாணவர்கள் பார்த்துள்ளனர்.`,
-          `இந்தப் பாடங்களில் மாணவர்கள் ${teacher.questions} கேள்விகள் கேட்டனர்${teacher.waiting ? `; ${teacher.waiting} கேள்விகள் பதிலுக்காகக் காத்திருக்கின்றன` : ''}.`,
+          `இந்தப் பாடங்களில் மாணவர்கள் ${questionsTa(teacher.questions)} கேட்டனர்${teacher.waiting ? `; ${teacher.waiting === 1 ? '1 கேள்வி பதிலுக்காகக் காத்திருக்கிறது' : `${teacher.waiting} கேள்விகள் பதிலுக்காகக் காத்திருக்கின்றன`}` : ''}.`,
           teacher.lastUpload ? `கடைசிப் பதிவேற்றம்: ${teacher.lastUpload}.` : 'இன்னும் சொந்தப் பதிவேற்றம் இல்லை; மாதிரிப் பாடங்கள் மட்டும்.')
           : join(teacher.grades.length
             ? `${teacher.name} teaches ${andList(teacher.subjects)} in ${classesEn(teacher.grades)}${teacher.classTeacherOf ? `, and is the class teacher of ${classEn(teacher.classTeacherOf)}` : ''}.`
@@ -514,7 +523,7 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
       }
       return {
         text: tamil
-          ? join(`“${lesson.title}” (${about}): ${lesson.students} மாணவர்களில் ${lesson.viewers} பேர் பார்த்துள்ளனர்; சராசரி முன்னேற்றம் ${percent(lesson.progress)}; ${lesson.questions} கேள்விகள்.`,
+          ? join(`“${lesson.title}” (${about}): ${lesson.students} மாணவர்களில் ${lesson.viewers} பேர் பார்த்துள்ளனர்; சராசரி முன்னேற்றம் ${percent(lesson.progress)}; ${questionsTa(lesson.questions)}.`,
             lesson.notStarted.length ? `இன்னும் தொடங்காதவர்கள்: ${tamilList(lesson.notStarted)}.` : 'அனைவரும் தொடங்கிவிட்டனர்.')
           : join(`“${lesson.title}” (${about}): ${lesson.viewers} of ${lesson.students} students have watched it, average progress is ${percent(lesson.progress)}, and they asked ${count(lesson.questions, 'question', 'questions')}.`,
             lesson.notStarted.length ? `Not started yet: ${andList(lesson.notStarted)}.` : 'Every student has started it.'),
@@ -539,12 +548,12 @@ export function answerSchoolQuestion(question: SchoolQuestion, facts: SchoolFact
           return { text: say(`There ${grades.length === 1 ? 'is' : 'are'} ${count(grades.length, 'class', 'classes')}: ${andList(grades.map(classEn), 12)}.`,
             grades.length === 1 ? `1 வகுப்பு உள்ளது: ${classTa(grades[0])}.` : `${grades.length} வகுப்புகள் உள்ளன: ${classesTa(grades)}.`), more: tabMore('classes') }
         case 'lessons':
-          return { text: join(say(`Students can see ${count(totals.live, 'lesson', 'lessons')}.`, `மாணவர்கள் ${totals.live} பாடங்களைப் பார்க்கலாம்.`),
+          return { text: join(say(`Students can see ${count(totals.live, 'lesson', 'lessons')}.`, totals.live === 1 ? 'மாணவர்கள் 1 பாடத்தைப் பார்க்கலாம்.' : `மாணவர்கள் ${totals.live} பாடங்களைப் பார்க்கலாம்.`),
             totals.drafts ? say(`${totals.drafts} more ${totals.drafts === 1 ? 'is a draft or is' : 'are drafts or are'} not yet filed under a class and a subject.`,
-              `மேலும் ${totals.drafts} பாடங்கள் வரைவுகளாகவோ வகுப்பு, பாடப்பிரிவு இல்லாமலோ உள்ளன.`) : ''), more: tabMore('lessons') }
+              totals.drafts === 1 ? 'மேலும் 1 பாடம் வரைவாகவோ வகுப்பு, பாடப்பிரிவு இல்லாமலோ உள்ளது.' : `மேலும் ${totals.drafts} பாடங்கள் வரைவுகளாகவோ வகுப்பு, பாடப்பிரிவு இல்லாமலோ உள்ளன.`) : ''), more: tabMore('lessons') }
         case 'questions':
           return { text: say(`Students have asked ${count(totals.questions, 'question', 'questions')}${facts.waiting.total ? `, and ${facts.waiting.total} ${facts.waiting.total === 1 ? 'is' : 'are'} waiting for a teacher’s answer` : ''}.`,
-            `மாணவர்கள் ${totals.questions} கேள்விகள் கேட்டுள்ளனர்${facts.waiting.total ? `; ${facts.waiting.total} கேள்விகள் ஆசிரியரின் பதிலுக்காகக் காத்திருக்கின்றன` : ''}.`) }
+            `மாணவர்கள் ${questionsTa(totals.questions)} கேட்டுள்ளனர்${facts.waiting.total ? `; ${facts.waiting.total === 1 ? '1 கேள்வி ஆசிரியரின் பதிலுக்காகக் காத்திருக்கிறது' : `${facts.waiting.total} கேள்விகள் ஆசிரியரின் பதிலுக்காகக் காத்திருக்கின்றன`}` : ''}.`) }
       }
       break
     }

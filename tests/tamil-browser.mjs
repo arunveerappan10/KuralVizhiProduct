@@ -199,6 +199,11 @@ try {
   const linear = kavitha.locator('.ci-lesson').filter({ has: kavitha.getByRole('heading', { name: 'நேரியல் சமன்பாடுகள்', exact: true }) })
   await linear.getByText('இந்தப் பகுதியை மீண்டும் கற்பியுங்கள்.', { exact: true }).waitFor()
   await check(kavitha, 'class insights')
+  // The spoken class briefing is in Tamil, apart from students' questions marked as English.
+  await kavitha.getByRole('button', { name: 'என் வகுப்புச் சுருக்கத்தைக் கேள்', exact: true }).click()
+  await kavitha.getByRole('region', { name: 'உங்கள் வகுப்புச் சுருக்கம்' }).getByText('இந்தப் பகுதியை மீண்டும் கற்பியுங்கள்.', { exact: false }).waitFor()
+  await settle(kavitha, 300)
+  await check(kavitha, 'class insights, the class briefing')
   await linear.locator('.qm-column').first().click()
   await linear.getByText('எல்லாப் பகுதிகளையும் அட்டவணையாகக் காட்டு', { exact: true }).click()
   await linear.locator('.qm-table tbody tr').first().waitFor()

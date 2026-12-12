@@ -25,6 +25,9 @@ export interface DashboardFigures {
   progress: number
 }
 
+/** The words to speak. Speech is split at each full stop or question mark, so a closing quotation mark would be spoken on its own. */
+const spoken = (text: string) => text.replace(/[“”]/gu, '')
+
 /**
  * The principal asks about the school out loud or by typing, in English or Tamil, and hears the answer: what needs
  * attention, how a class, teacher, student or lesson is doing, and more. The answers come from the dashboard's figures,
@@ -147,20 +150,20 @@ export default function SchoolVoice({ figures, classes, teachers, students, doub
       return
     }
     if (question.kind === 'repeat' && exchange) {
-      voice.speak(exchange.answer.text)
+      voice.speak(spoken(exchange.answer.text))
       return
     }
     const answer = answerSchoolQuestion(question, facts(), tamil)
     setExchange({ asked: text, answer })
     if (answer.go && answer.more) onShow(answer.more.target)
-    voice.speak(answer.text)
+    voice.speak(spoken(answer.text))
   }
 
   function briefing() {
     const answer = answerSchoolQuestion({ kind: 'briefing' }, facts(), tamil)
     setHint('')
     setExchange({ asked: t('Today’s briefing', 'இன்றைய சுருக்கம்'), answer })
-    voice.speak(answer.text)
+    voice.speak(spoken(answer.text))
   }
 
   function askByVoice() {
@@ -242,7 +245,7 @@ export default function SchoolVoice({ figures, classes, teachers, students, doub
               <div className="sv-answer-actions">
                 {shown && <button type="button" className="sd-button" onClick={() => onShow(shown.target)}>{shown.label}<ChevronRight size={15} /></button>}
                 {voice.canSpeak && !speaking && (
-                  <button type="button" className="sd-button" onClick={() => voice.speak(exchange.answer.text)}><Volume2 size={15} />{t('Say it again', 'மீண்டும் சொல்')}</button>
+                  <button type="button" className="sd-button" onClick={() => voice.speak(spoken(exchange.answer.text))}><Volume2 size={15} />{t('Say it again', 'மீண்டும் சொல்')}</button>
                 )}
               </div>
             )}
