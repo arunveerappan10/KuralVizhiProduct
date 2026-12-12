@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
-import { geminiTutor } from '../server/video/gemini'
+import { geminiTutor, geminiWaits } from '../server/video/gemini'
 import { ollamaTutor } from '../server/video/ollama'
 import { chooseTutor } from '../server/video/providers'
 import { claudeTutor, TutorError } from '../server/video/tutor'
@@ -160,6 +160,47 @@ test('Gemini moves to another free model when one is missing or out of quota, an
   const rejected = scriptedHttp([{ status: 403, body: { error: { message: 'API key not valid' } } }])
   await assert.rejects(geminiTutor('bad', rejected.fetch).answer(lesson, { question: 'x', language: 'en', history: [] }), /rejected the API key/)
   assert.equal(rejected.sent.length, 1)
+})
+
+test('a Gemini model that does not reply in time gives way to the next one, so a student waits at most 15 seconds a model', async () => {
+  assert.deepEqual(geminiWaits, { answerMs: 15_000, notesMs: 5 * 60_000 }, 'Study notes keep a longer wait')
+  const tried: string[] = []
+  // Each scripted model hangs until its wait ends, cannot be reached, starts a reply that never finishes, or answers.
+  const models: ('hangs' | 'unreachable' | 'unfinished' | 'answers')[] = []
+  const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    tried.push(String(url).split('/models/')[1].replace(':generateContent', ''))
+    const signal = init!.signal!
+    const model = models.shift() ?? 'hangs'
+    if (model === 'unreachable') throw new TypeError('fetch failed')
+    if (model === 'hangs') return new Promise<Response>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    const headers = { 'content-type': 'application/json' }
+    if (model === 'unfinished') {
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"candidates": ['))
+          signal.addEventListener('abort', () => controller.error(signal.reason))
+        },
+      }), { status: 200, headers })
+    }
+    return new Response(JSON.stringify(geminiText(spokenReply).body), { status: 200, headers })
+  }) as typeof globalThis.fetch
+  const waits = { answerMs: 40, notesMs: 40 }
+  const ask = (tutor: ReturnType<typeof geminiTutor>) => tutor.answer(lesson, { question: 'x', language: 'en', history: [] })
+
+  models.push('hangs', 'unreachable', 'answers')
+  const tutor = geminiTutor('free-key', fetch, waits)
+  assert.equal((await ask(tutor)).speech, 'We subtract seven.')
+  assert.deepEqual(tried, ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'])
+  assert.equal(tutor.model?.(), 'gemini-3.5-flash-lite', 'The model that answered is tried first next time')
+
+  tried.length = 0
+  models.push('unfinished', 'answers')
+  assert.equal((await ask(geminiTutor('free-key', fetch, waits))).speech, 'We subtract seven.')
+  assert.deepEqual(tried, ['gemini-3.8-flash', 'gemini-4-hydrogen'], 'A reply that never finishes counts as no reply')
+
+  tried.length = 0
+  await assert.rejects(ask(geminiTutor('free-key', fetch, waits)), /did not reply within/)
+  assert.deepEqual(tried, ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'], 'Each model is tried once when none replies')
 })
 
 test('Gemini notes include every board photo, and Ollama sends a few photos and drops them for text-only models', async () => {

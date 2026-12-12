@@ -9,7 +9,7 @@ import {
 
 const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/'
 
-/** GEMINI_MODEL first, then current free-tier models in case one is unavailable or out of quota. */
+/** GEMINI_MODEL first, then current free-tier models in case one is unavailable, out of quota or slow. */
 export function geminiModels(): string[] {
   const models = [process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite']
   return [...new Set(models.filter((model): model is string => Boolean(model?.trim())).map((model) => model.trim()))]
@@ -42,7 +42,17 @@ function alternate(contents: Content[]): Content[] {
   return joined
 }
 
-export function geminiTutor(apiKey: string, fetcher: typeof fetch = fetch): Tutor {
+/**
+ * How long each model gets to reply before the next one is tried. A student is waiting for an answer, while study notes
+ * read every board photo and the whole transcript, so they take longer.
+ */
+export interface GeminiWaits {
+  answerMs: number
+  notesMs: number
+}
+export const geminiWaits: GeminiWaits = { answerMs: 15_000, notesMs: 5 * 60_000 }
+
+export function geminiTutor(apiKey: string, fetcher: typeof fetch = fetch, waits: GeminiWaits = geminiWaits): Tutor {
   let working: string | undefined
 
   async function generate<T>(system: string, contents: Content[], schema: z.ZodType<T>, timeoutMs: number): Promise<T> {
@@ -51,6 +61,9 @@ export function geminiTutor(apiKey: string, fetcher: typeof fetch = fetch): Tuto
     for (const model of models) {
       // A model that cannot take a response schema still returns JSON, because the prompt asks for it.
       for (const withSchema of [true, false]) {
+        // A model that is busy on the free tier, or cannot be reached, gives way to the next one.
+        const signal = AbortSignal.timeout(timeoutMs)
+        const slow = `Gemini model ${model} did not reply within ${Math.round(timeoutMs / 1000)} seconds.`
         const response = await fetcher(endpoint + encodeURIComponent(model) + ':generateContent', {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
@@ -59,9 +72,18 @@ export function geminiTutor(apiKey: string, fetcher: typeof fetch = fetch): Tuto
             contents,
             generationConfig: { responseMimeType: 'application/json', ...(withSchema ? { responseJsonSchema: jsonSchema(schema) } : {}) },
           }),
-          signal: AbortSignal.timeout(timeoutMs),
-        })
-        const body = await response.json().catch(() => ({})) as Reply
+          signal,
+        }).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
+        if (response instanceof Error) {
+          problem = signal.aborted ? slow : `Gemini model ${model} could not be reached: ${response.message}`
+          break
+        }
+        const body = await response.json().catch(() => (signal.aborted ? null : {})) as Reply | null
+        // The reply started in time but did not finish arriving.
+        if (!body) {
+          problem = slow
+          break
+        }
         if (response.ok) {
           const candidate = body.candidates?.[0]
           const text = candidate?.content?.parts?.filter((part) => !part.thought).map((part) => part.text ?? '').join('') ?? ''
@@ -90,7 +112,7 @@ export function geminiTutor(apiKey: string, fetcher: typeof fetch = fetch): Tuto
       const parts: Part[] = [{ text: photosIntro(lesson, photos.length) }]
       for (const photo of photos) parts.push({ text: photoLabel(photo) }, photoPart(photo))
       parts.push({ text: transcriptAndTask(lesson) })
-      const notes = await generate(understandSystem, [{ role: 'user', parts }], notesFormat, 5 * 60_000)
+      const notes = await generate(understandSystem, [{ role: 'user', parts }], notesFormat, waits.notesMs)
       return toNotes(notes, lesson, photos)
     },
     async answer(lesson, request, photo) {
@@ -101,7 +123,7 @@ export function geminiTutor(apiKey: string, fetcher: typeof fetch = fetch): Tuto
         ...request.history.slice(-12).map((turn): Content => ({ role: turn.role === 'student' ? 'user' : 'model', parts: [{ text: turn.text }] })),
         { role: 'user', parts: question },
       ])
-      return toReply(await generate(answerSystem, contents, replyFormat, 45_000), lesson)
+      return toReply(await generate(answerSystem, contents, replyFormat, waits.answerMs), lesson)
     },
   }
 }
