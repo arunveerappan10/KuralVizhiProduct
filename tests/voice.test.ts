@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { askQuestion, createDemoLessons, matchSpokenChoice, parseVoiceCommand } from '../src/core/index.ts'
+import { askQuestion, createDemoLessons, matchSpokenChoice, parseReplyCommand, parseVoiceCommand } from '../src/core/index.ts'
 
 test('spoken controls are recognised in English and Tamil, including polite and colloquial forms', () => {
   const cases: [string, string][] = [
@@ -52,6 +52,47 @@ test('students can send a question to their teacher and hear the answers by voic
   for (const question of ['What is the answer?', 'Why did the teacher subtract seven?', 'What did the teacher write?',
     'ask my teacher why x is 5', 'teacher said subtract what does it mean', 'விடை என்ன?']) {
     assert.equal(parseVoiceCommand(question), null, question)
+  }
+})
+
+test('a student says follow up to ask their teacher more, in English and Tamil', () => {
+  for (const spoken of ['Follow up', 'follow-up', 'followup', 'I have a follow-up question', 'ask a follow up', 'Can I ask a follow-up?',
+    'I want to ask another follow up question', 'follow up for my teacher', 'தொடர் கேள்வி', 'ஒரு தொடர் கேள்வி கேட்க வேண்டும்',
+    'தொடர் கேள்வி இருக்கிறது', 'ஃபாலோ அப்']) {
+    assert.equal(parseVoiceCommand(spoken)?.kind, 'followUp', spoken)
+  }
+  for (const question of ['What does follow up mean?', 'How do I follow the steps?', 'தொடர் என்றால் என்ன?']) {
+    assert.equal(parseVoiceCommand(question), null, question)
+  }
+})
+
+test('replies while a question or an answer is taken down by voice: yes and no count only after the read-back', () => {
+  const always: [string, string][] = [
+    ['Send', 'send'], ['send it now', 'send'], ['okay, send it', 'send'], ['send it to my teacher', 'send'], ['send it to the students', 'send'],
+    ['அனுப்பு', 'send'], ['சரி அனுப்புங்கள்', 'send'], ['சென்ட்', 'send'],
+    ['Cancel', 'cancel'], ['never mind', 'cancel'], ["don't send it", 'cancel'], ['do not send', 'cancel'], ['ரத்துசெய்', 'cancel'], ['அனுப்ப வேண்டாம்', 'cancel'],
+    ['add more', 'add'], ['I want to add something', 'add'], ['continue', 'add'], ['இன்னும் சேர்', 'add'],
+    ['Skip', 'skip'], ['skip this one', 'skip'], ['next question', 'skip'], ['next', 'skip'], ["I'll answer it later", 'skip'], ['அடுத்தது', 'skip'], ['அடுத்த கேள்வி', 'skip'],
+    ['same answer', 'same'], ['send the same answer', 'same'], ['அதே பதில்', 'same'],
+    ['confirm', 'right'], ["KuralVizhi's explanation is right", 'right'], ['the explanation is correct', 'right'], ['விளக்கம் சரி', 'right'],
+    ['read it again', 'repeat'], ['repeat the question', 'repeat'], ['say that again', 'repeat'], ['மீண்டும் சொல்லு', 'repeat'],
+    ['stop', 'stop'], ['stop answering', 'stop'], ['நிறுத்து', 'stop'], ['help', 'help'],
+  ]
+  for (const [spoken, kind] of always) {
+    assert.equal(parseReplyCommand(spoken, 'content'), kind, spoken)
+    assert.equal(parseReplyCommand(spoken, 'go-ahead'), kind, spoken)
+  }
+  // While KuralVizhi waits for the answer itself, these are answers. After the read-back, they answer "shall I send it?".
+  const goAhead: [string, string][] = [['Yes', 'send'], ['okay', 'send'], ['correct', 'send'], ["that's right", 'send'], ['ஆம்', 'send'], ['சரி', 'send'],
+    ['No', 'cancel'], ['nope', 'cancel'], ["that's wrong", 'cancel'], ['இல்லை', 'cancel'], ['வேண்டாம்', 'cancel']]
+  for (const [spoken, kind] of goAhead) {
+    assert.equal(parseReplyCommand(spoken, 'content'), null, spoken)
+    assert.equal(parseReplyCommand(spoken, 'go-ahead'), kind, spoken)
+  }
+  for (const answer of ['Add 7 to both sides.', 'No, x = 4 gives 19, not 22.', 'Yes, you can check it that way.', 'Send me your working tomorrow.',
+    'Subtract 7 from both sides', 'இரு பக்கமும் 7-ஐக் கழிக்க வேண்டும்', 'அடுத்த படியில் 3-ஆல் வகுக்க வேண்டும்']) {
+    assert.equal(parseReplyCommand(answer, 'content'), null, answer)
+    assert.equal(parseReplyCommand(answer, 'go-ahead'), null, answer)
   }
 })
 

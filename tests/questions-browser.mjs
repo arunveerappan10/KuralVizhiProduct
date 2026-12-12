@@ -1,6 +1,7 @@
 // Students' questions for their teachers: a question the lesson cannot answer goes to the teacher of that subject
 // in the student's class, the teacher answers it, and the student reads and hears the answer. By voice, a student
-// sends a question with "ask my teacher" and hears the answers with "my questions".
+// sends a question with "ask my teacher", hears the answers with "my questions" and asks more with "follow up", and a
+// teacher answers the waiting questions hands-free with "Answer by voice".
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { signIn, signInWithPin } from './session.mjs'
@@ -204,6 +205,63 @@ try {
   await hasSpoken(reply)
   await answered.getByRole('button', { name: `Ask a follow-up about: ${followUp}` }).waitFor()
   console.log('PASS · the student asks a follow-up by voice in the same conversation, the teacher hears it with Listen, sees it in context and speaks the answer, and the student hears it')
+
+  // Hands-free in the lesson: "my questions" reads the newest answer first, "follow up" asks about it, and "send" sends
+  // the question KuralVizhi read back, without touching the screen.
+  const spokenFollowUp = `What if the 7 was on the left side ${tag}?`
+  await page.goto(url('student/demo-linear'))
+  await page.getByRole('heading', { name: 'Linear Equations', exact: true }).waitFor()
+  await page.evaluate(() => { window.voiceTest.spoken.length = 0 })
+  await say('my questions', 'follow up', spokenFollowUp, 'send')
+  await page.getByRole('button', { name: 'Start talking', exact: true }).click()
+  await hasSpoken('Sent to Kavitha Raman. When the answer comes, say my questions to hear it.')
+  const handsFree = await spoken()
+  let heardAt = -1
+  for (const phrase of ['Kavitha Raman answered your follow-up question. You asked:', followUp, reply, 'To ask more about the first one, say follow up.',
+    'A follow-up for Kavitha Raman. You last asked:', followUp, 'Now say your follow-up question.', 'Your follow-up question:', spokenFollowUp,
+    'Say send to send it to Kavitha Raman, say your question again, or say cancel.', 'Sent to Kavitha Raman.']) {
+    const found = handsFree.indexOf(phrase, heardAt + 1)
+    assert.ok(found > heardAt, 'Spoken in order: ' + phrase)
+    heardAt = found
+  }
+  const voiceCard = page.getByRole('region', { name: 'Your follow-up question' })
+  await voiceCard.getByText(spokenFollowUp, { exact: false }).waitFor()
+  await voiceCard.getByText('Sent to Kavitha Raman. The answer will appear with your questions.', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Stop talking', exact: true }).click()
+  await voiceCard.getByRole('button', { name: 'Close', exact: true }).click()
+  await voiceCard.waitFor({ state: 'detached' })
+  const voiced = page.getByRole('region', { name: 'Your questions to the teacher' }).locator('.mq-item').filter({ hasText: spokenFollowUp })
+  await voiced.getByText('Waiting for Kavitha Raman').waitFor()
+  assert.ok(await voiced.getByText(reply).isVisible(), 'The spoken follow-up continues the same conversation')
+  console.log('PASS · hands-free in the lesson, the student hears the answer, says “follow up”, hears the question read back and says “send”')
+
+  // The teacher answers hands-free: KuralVizhi reads the follow-up with the conversation so far, hears the answer, reads
+  // it back, and sends it only on "send". "No" drops a wrong answer, and "add more" adds to the answer.
+  const wrong = `Use x = 3 instead (${tag})`
+  const voiceAnswer = `Then subtract 7 from the left side first (${tag})`
+  const more = 'Check it by putting the value back.'
+  await teacher.reload()
+  await teacher.locator('.qq-card').filter({ hasText: spokenFollowUp }).waitFor()
+  await teacher.evaluate(words => { window.voiceTest.spoken.length = 0; window.voiceTest.heard.push(...words) }, [wrong, 'no', voiceAnswer, 'add more', more, 'send'])
+  await teacher.getByRole('button', { name: 'Answer by voice', exact: true }).click()
+  await teacher.getByText('Answer sent. Karthik M can now read and hear it.').waitFor()
+  const round = await teacher.evaluate(() => window.voiceTest.spoken.join(' '))
+  let roundAt = -1
+  for (const phrase of ['waiting. I will read each one, then listen to your answer.', 'Karthik M asked a follow-up in Linear Equations.', 'Now they ask:',
+    spokenFollowUp, 'Say your answer, or say skip.', 'Your answer:', wrong, 'Okay, I did not send it.', 'Your answer:', voiceAnswer, 'Go on.',
+    'Your answer:', `${voiceAnswer} ${more}`, 'Say send to send it to Karthik M, say add more, or say your answer again.', 'Sent to Karthik M.']) {
+    const found = round.indexOf(phrase, roundAt + 1)
+    assert.ok(found > roundAt, 'The voice round says, in order: ' + phrase)
+    roundAt = found
+  }
+  assert.ok(!round.includes(`Sent to Karthik M. ${wrong}`) && !(await teacher.getByText(wrong).count()), 'The answer dropped with “no” was never sent')
+  // The round goes on to any other waiting question, so it is stopped here.
+  const stopRound = teacher.getByRole('button', { name: 'Stop answering by voice', exact: true })
+  if (await stopRound.isVisible()) await stopRound.click()
+  await page.reload()
+  const voicedAnswer = page.getByRole('region', { name: 'Your questions to the teacher' }).locator('.mq-item').filter({ hasText: spokenFollowUp })
+  await voicedAnswer.getByText(`${voiceAnswer} ${more}`, { exact: true }).waitFor()
+  console.log('PASS · the teacher answers by voice: KuralVizhi reads the question, drops an answer on “no”, adds to one on “add more”, and sends it on “send”')
 
   await teacher.setViewportSize({ width: 390, height: 844 })
   await teacher.reload()

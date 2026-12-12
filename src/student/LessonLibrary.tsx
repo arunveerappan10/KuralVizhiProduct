@@ -10,7 +10,8 @@ import { normalize } from '../core/matching'
 import { subjectOf } from '../auth/access'
 import { classById, classLabel, type Account } from '../auth/accounts'
 import { frameUrl } from '../videoApi'
-import MyQuestions, { answersSpeech, useAnswerReader, type MyDoubts } from './MyQuestions'
+import MyQuestions, { useAnswerReader, type MyDoubts } from './MyQuestions'
+import { useVoiceFollowUp, VoiceFollowUpCard } from './VoiceFollowUp'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
 import { boardIn, demoTitle } from './tamilDemo'
@@ -110,13 +111,16 @@ export default function LessonLibrary({ account, lessons, videos = [], doubts, l
       `${hello}எந்தப் பாடத்தைத் திறக்க வேண்டும்? ${titles} என்று சொல்லுங்கள்.`)]
   }
 
+  // A follow-up question for the teacher, asked hands-free after hearing an answer.
+  const followUp = useVoiceFollowUp({ doubts, language })
   const conversation = useConversation({
     voice,
-    onText: setHeard,
+    onText: (text) => { if (!followUp.onText(text)) setHeard(text) },
     onUtterance: chooseLesson,
+    paused: followUp.sending,
     silenceNotice: [phrase('I did not hear anything, so I have stopped listening.', 'எதுவும் கேட்கவில்லை, அதனால் கேட்பதை நிறுத்திவிட்டேன்.')],
   })
-  const reader = useAnswerReader(conversation, voice, language)
+  const reader = useAnswerReader(conversation, voice, language, followUp.heard)
 
   useEffect(() => {
     // "Library" was spoken inside a lesson, so keep the conversation going here.
@@ -131,6 +135,10 @@ export default function LessonLibrary({ account, lessons, videos = [], doubts, l
   }
 
   function chooseLesson(text: string) {
+    if (followUp.handle(text, conversation)) {
+      setHeard('')
+      return
+    }
     const command = parseVoiceCommand(text)
     if (command?.kind === 'stop') {
       conversation.stop([phrase('Okay, I have stopped listening.', 'சரி, கேட்பதை நிறுத்திவிட்டேன்.')])
@@ -145,7 +153,11 @@ export default function LessonLibrary({ account, lessons, videos = [], doubts, l
       return
     }
     if (command?.kind === 'answers' && doubts?.enabled) {
-      conversation.say(answersSpeech(doubts.doubts, language))
+      followUp.readAnswers(doubts.doubts, conversation)
+      return
+    }
+    if (command?.kind === 'followUp' && doubts?.enabled) {
+      followUp.start(conversation)
       return
     }
     if (command?.kind === 'teacher' && doubts?.enabled) {
@@ -229,6 +241,7 @@ export default function LessonLibrary({ account, lessons, videos = [], doubts, l
           {voice.voiceMessage && <p className="sw-talk-status">{voice.voiceMessage}</p>}
         </div>
       )}
+      {voice.canListen && <VoiceFollowUpCard followUp={followUp} talk={conversation} talking={conversation.talking} language={language} />}
       {doubts?.enabled && (
         <div className="sw-my-questions">
           <MyQuestions doubts={doubts.doubts} language={language} speakingId={reader.speakingId} onListen={voice.canSpeak ? reader.listen : undefined}

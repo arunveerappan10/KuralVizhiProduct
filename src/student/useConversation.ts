@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Language } from '../core'
 import type { SpeechPart, useLessonVoice } from './useLessonVoice'
 
 type Voice = ReturnType<typeof useLessonVoice>
@@ -13,7 +14,7 @@ export const handsFreeHandoff = { active: false }
  * Hands-free turn taking: listen, hand the words to the page, speak its reply, then listen again.
  * The microphone never stays open while the page is speaking or playing a recording.
  */
-export function useConversation({ voice, onUtterance, onText, paused = false, silenceNotice }: {
+export function useConversation({ voice, onUtterance, onText, paused = false, silenceNotice, listenLanguage }: {
   voice: Voice
   /** Handles one complete utterance. Call `say` to answer aloud. */
   onUtterance: (text: string) => void
@@ -22,6 +23,8 @@ export function useConversation({ voice, onUtterance, onText, paused = false, si
   paused?: boolean
   /** Spoken when hands-free mode stops after a long silence. */
   silenceNotice: SpeechPart[]
+  /** The language to recognise, when it is not the page's, such as a teacher answering a Tamil question. */
+  listenLanguage?: Language
 }) {
   const [talking, setTalking] = useState(false)
   // The same, updated at once. An effect queued before a failure still sees the old state, and must not reopen
@@ -61,7 +64,7 @@ export function useConversation({ voice, onUtterance, onText, paused = false, si
         voice.speak(latest.current.silenceNotice)
       },
       onFailure: () => setActive(false),
-    })
+    }, listenLanguage)
   })
 
   /** Speaks now. In hands-free mode, listening resumes when the speech ends. */

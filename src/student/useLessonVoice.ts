@@ -80,7 +80,8 @@ export function useLessonVoice(language: Language) {
   /** True while the microphone is open or speech is playing, read from refs so it is never stale. */
   const isBusy = useCallback(() => Boolean(recognitionRef.current || utterancesRef.current), [])
 
-  function listen(handlers: ListenHandlers | ((text: string) => void)) {
+  /** Opens the microphone. Speech is recognised in the page's language unless `spokenLanguage` says otherwise. */
+  function listen(handlers: ListenHandlers | ((text: string) => void), spokenLanguage: Language = language) {
     const on: ListenHandlers = typeof handlers === 'function' ? { onText: handlers } : handlers
     stopVoice()
     setVoiceMessage('')
@@ -98,7 +99,7 @@ export function useLessonVoice(language: Language) {
       return
     }
     recognitionRef.current = recognition
-    recognition.lang = tamil ? 'ta-IN' : 'en-IN'
+    recognition.lang = spokenLanguage === 'ta' ? 'ta-IN' : 'en-IN'
     // Show words in the question field while the student is still speaking.
     recognition.interimResults = true
     recognition.continuous = false

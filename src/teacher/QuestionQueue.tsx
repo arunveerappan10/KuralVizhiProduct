@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock3, Eye, LoaderCircle, MessageCircleQuestion, Mic, RefreshCw, Send, Square, Users, Video, Volume2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock3, Eye, Headphones, LoaderCircle, MessageCircleQuestion, Mic, RefreshCw, Send, Square, Users, Video, Volume2, X } from 'lucide-react'
 import { clock, doubtGroupKey, earlierInConversation, gradeName, subjectName, textLanguage, type DoubtView, type Language } from '../core'
 import type { Teacher } from '../auth/accounts'
 import { answerDoubts, closeDoubts, doubtsChanged, listDoubts } from '../schoolApi'
 import { localMessage, problemText, useWords } from '../i18n'
 import { demoTitle } from '../student/tamilDemo'
-import { useLessonVoice } from '../student/useLessonVoice'
+import { useLessonVoice, type SpeechPart } from '../student/useLessonVoice'
+import { recipients, type SpokenQuestion } from './answerByVoice'
 import { questionSpeech } from './questionSpeech'
+import { useAnswerByVoice } from './useAnswerByVoice'
 import './questions.css'
 
 /** The same question about the same lesson, from one or more students. Teachers answer it once. */
@@ -137,6 +139,59 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
   const [notice, setNotice] = useState('')
   const dictation = useDictation()
 
+  const all = doubts ?? []
+  const waiting = groups(all.filter((doubt) => doubt.status === 'open'))
+  const settled = groups(all.filter((doubt) => doubt.status !== 'open'))
+  // Earlier answers to the same question, so a repeated question can get the same answer in one step.
+  const earlier = new Map(settled.filter((group) => group.first.answer).map((group) => [group.key, group.first]))
+  // A follow-up comes with the questions and replies before it, so the teacher answers in context.
+  const conversationBefore = (group: Group) => (group.first.followUpOf ? earlierInConversation(group.first, all) : [])
+
+  /** Who asked, the question in its own language, and what KuralVizhi said or the reply, as they are read aloud. */
+  function speechFor(group: Group): SpeechPart[] {
+    const { first } = group
+    const parts = questionSpeech({
+      doubts: group.doubts, earlier: conversationBefore(group), lesson: demoTitle({ id: first.lessonId, title: first.lessonTitle }, tamil),
+      askedBy: askedBy(group.doubts, tamil), you: account.id, tamil,
+    })
+    // Speech is split at each full stop or question mark, so a closing quotation mark would be spoken on its own.
+    return parts.map((part) => ({ ...part, text: part.text.replace(/[“”]/gu, '') }))
+  }
+
+  // Answering by voice: each waiting question is read aloud, the answer is read back, and "send" sends it.
+  const answering = useAnswerByVoice({
+    voice,
+    tamil,
+    questions: () => waiting.map((group): SpokenQuestion => {
+      const heard = explanations(group.doubts)
+      const previous = earlier.get(group.key)?.answer
+      return {
+        key: group.key,
+        speech: speechFor(group),
+        language: group.first.language,
+        to: recipients(group.doubts, tamil),
+        ...(previous ? { previous } : {}),
+        // Only an explanation that every student who asked heard can be confirmed in one spoken step.
+        ...(heard.length === 1 && heard[0].doubts.length === group.doubts.length ? { explanation: heard[0].text } : {}),
+      }
+    }),
+    draftOf: (key) => drafts[key] ?? '',
+    setDraft,
+    send: (key, action, text) => {
+      const group = waiting.find((item) => item.key === key)
+      if (!group) return Promise.resolve(t('This question is no longer waiting.', 'இந்தக் கேள்வி இப்போது காத்திருக்கவில்லை.'))
+      const heard = explanations(group.doubts)
+      return action === 'confirm' && heard.length === 1 ? act(group, 'confirm', heard[0].text, heard[0].doubts) : act(group, 'answer', text)
+    },
+  })
+  const voiceTurn = answering.turn
+  const voiceCard = voiceTurn ? waiting.find((group) => group.key === voiceTurn.key)?.first.id : undefined
+
+  // The question being answered by voice stays in view.
+  useEffect(() => {
+    if (voiceCard) document.getElementById('qq-card-' + voiceCard)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [voiceCard])
+
   function load() {
     listDoubts().then((items) => { setDoubts(items); setError('') })
       .catch((problem) => setError(problemText(problem, t('Questions could not be loaded.', 'கேள்விகளை ஏற்ற முடியவில்லை.'), tamil)))
@@ -160,25 +215,39 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
       : <div className="qq-state" role="status"><LoaderCircle size={20} className="qq-spin" />{t('Loading student questions…', 'மாணவர் கேள்விகளை ஏற்றுகிறது…')}</div>
   }
 
-  const waiting = groups(doubts.filter((doubt) => doubt.status === 'open'))
-  const settled = groups(doubts.filter((doubt) => doubt.status !== 'open'))
-  // Earlier answers to the same question, so a repeated question can get the same answer in one step.
-  const earlier = new Map(settled.filter((group) => group.first.answer).map((group) => [group.key, group.first]))
   const shown = tab === 'open' ? waiting : settled
 
   const readingKey = voice.voiceState === 'speaking' ? reading : null
 
-  /** Reads who asked, the question in its own language, and what KuralVizhi said or the reply. */
-  function listen(group: Group, earlier: DoubtView[]) {
+  /** Reads one question card aloud. */
+  function listen(group: Group) {
+    if (answering.active) answering.stop()
     dictation.stop()
     setReading(group.key)
-    const { first } = group
-    const parts = questionSpeech({
-      doubts: group.doubts, earlier, lesson: demoTitle({ id: first.lessonId, title: first.lessonTitle }, tamil),
-      askedBy: askedBy(group.doubts, tamil), you: account.id, tamil,
-    })
-    // Speech is split at each full stop or question mark, so a closing quotation mark would be spoken on its own.
-    voice.speak(parts.map((part) => ({ ...part, text: part.text.replace(/[“”]/gu, '') })))
+    voice.speak(speechFor(group))
+  }
+
+  function startAnswering() {
+    dictation.stop()
+    setReading(null)
+    setTab('open')
+    setEditing(null)
+    setNotice('')
+    answering.start()
+  }
+
+  /** What the voice round is doing, under the button that stops it. */
+  function voiceStatus(): string {
+    if (!voiceTurn) return ''
+    const where = voiceTurn.total > 1 ? t(`Question ${voiceTurn.position} of ${voiceTurn.total} · `, `கேள்வி ${voiceTurn.position}, மொத்தம் ${voiceTurn.total} · `) : ''
+    const confirming = voiceTurn.step === 'confirm'
+    const doing = voiceTurn.step === 'sending' ? t('Sending…', 'அனுப்புகிறது…')
+      : answering.voiceState === 'speaking' ? (confirming ? t('Reading your answer back…', 'உங்கள் பதிலைத் திரும்பப் படிக்கிறது…') : t('Reading aloud…', 'உரக்கப் படிக்கிறது…'))
+        : answering.voiceState !== 'listening' ? t('Getting ready…', 'தயாராகிறது…')
+          : !confirming ? (voiceTurn.step === 'adding' ? t('Listening for the rest of your answer…', 'மீதிப் பதிலைக் கேட்கிறது…') : t('Listening for your answer…', 'உங்கள் பதிலைக் கேட்கிறது…'))
+            : voiceTurn.action === 'confirm' ? t('Say send to confirm, or say your own answer.', 'உறுதிசெய்ய ‘அனுப்பு’ என்று சொல்லுங்கள், அல்லது உங்கள் சொந்தப் பதிலைச் சொல்லுங்கள்.')
+              : t('Say send, add more, or say your answer again.', '‘அனுப்பு’ அல்லது ‘இன்னும் சேர்’ என்று சொல்லுங்கள், அல்லது பதிலை மீண்டும் சொல்லுங்கள்.')
+    return where + doing
   }
 
   function draftFor(group: Group): string {
@@ -189,8 +258,11 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
     setDrafts((items) => ({ ...items, [key]: value }))
   }
 
-  /** Answers, confirms or closes a group's questions, or only `only` of them, such as the students who heard one explanation. */
-  async function act(group: Group, action: 'answer' | 'confirm' | 'close', text = '', only?: DoubtView[]) {
+  /**
+   * Answers, confirms or closes a group's questions, or only `only` of them, such as the students who heard one explanation.
+   * Resolves to why it failed, or null once saved.
+   */
+  async function act(group: Group, action: 'answer' | 'confirm' | 'close', text = '', only?: DoubtView[]): Promise<string | null> {
     const chosen = only ?? group.doubts
     const ids = chosen.map((doubt) => doubt.id)
     setBusy(group.key)
@@ -210,8 +282,11 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
         : action === 'confirm' ? t(`Confirmed. ${people} will see that you checked KuralVizhi's explanation.`, `உறுதிசெய்யப்பட்டது. குரல்விழியின் விளக்கத்தை நீங்கள் சரிபார்த்ததை ${peopleTa} பார்க்கலாம்.`)
           : t(`Closed the question. ${people} will see that you closed it.`, `கேள்வி மூடப்பட்டது. நீங்கள் அதை மூடியதை ${peopleTa} பார்க்கலாம்.`))
       doubtsChanged()
+      return null
     } catch (problem) {
-      setError(problemText(problem, t('The change could not be saved.', 'மாற்றத்தைச் சேமிக்க முடியவில்லை.'), tamil))
+      const message = problemText(problem, t('The change could not be saved.', 'மாற்றத்தைச் சேமிக்க முடியவில்லை.'), tamil)
+      setError(message)
+      return message
     } finally {
       setBusy(null)
     }
@@ -235,13 +310,32 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
         <button type="button" role="tab" id="qq-tab-open" aria-selected={tab === 'open'} aria-controls="qq-panel" onClick={() => { setTab('open'); setEditing(null) }}>
           {t('Waiting', 'காத்திருப்பவை')}<span>{waiting.length}</span>
         </button>
-        <button type="button" role="tab" id="qq-tab-settled" aria-selected={tab === 'settled'} aria-controls="qq-panel" onClick={() => { setTab('settled'); setEditing(null) }}>
+        <button type="button" role="tab" id="qq-tab-settled" aria-selected={tab === 'settled'} aria-controls="qq-panel" onClick={() => { if (answering.active) answering.stop(); setTab('settled'); setEditing(null) }}>
           {t('Answered', 'பதில் அளித்தவை')}<span>{settled.length}</span>
         </button>
       </div>
       {notice && <p className="qq-notice" role="status"><CheckCircle2 size={16} />{notice}</p>}
       {error && <p className="qq-error" role="alert">{error}</p>}
       {dictation.problem && <p className="qq-error" role="alert">{localMessage(dictation.problem, tamil)}</p>}
+      {/* Why the voice round or Listen could not use the microphone or a voice, such as a missing Tamil voice. */}
+      {voice.voiceMessage && <p className="qq-error" role="alert">{voice.voiceMessage}</p>}
+
+      {tab === 'open' && (answering.active || (waiting.length > 0 && voice.canListen && voice.canSpeak)) && (
+        <div className={'qq-voice' + (answering.active ? ' qq-voice-on' : '')}>
+          {answering.active ? <>
+            <p className="qq-voice-status" role="status">
+              <span className="qq-voice-dot" aria-hidden="true" />
+              <span className="qq-voice-text">{voiceStatus()}</span>
+              {answering.heard && <span className="qq-voice-heard" lang={textLanguage(answering.heard)}>“{answering.heard}”</span>}
+            </p>
+            <button type="button" className="qq-button qq-live" onClick={answering.stop} autoFocus><Square size={13} />{t('Stop answering by voice', 'குரல் வழிப் பதிலை நிறுத்து')}</button>
+          </> : <>
+            <button type="button" className="qq-primary" onClick={startAnswering}><Headphones size={16} />{t('Answer by voice', 'குரலால் பதில் சொல்லுங்கள்')}</button>
+            <p>{t('KuralVizhi reads each question aloud and listens to your answer. It reads your answer back, and sends it only when you say send.',
+              'குரல்விழி ஒவ்வொரு கேள்வியையும் உரக்கப் படித்து, உங்கள் பதிலைக் கேட்கும். பதிலைத் திரும்பப் படித்து, ‘அனுப்பு’ என்று நீங்கள் சொன்னால் மட்டுமே அனுப்பும்.')}</p>
+          </>}
+        </div>
+      )}
 
       <div id="qq-panel" role="tabpanel" aria-labelledby={'qq-tab-' + tab} className="qq-list">
         {shown.length === 0 && (
@@ -259,10 +353,11 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
           const seen = group.doubts.filter((doubt) => doubt.seenAt).length
           const fieldId = 'qq-answer-' + first.id
           const heard = explanations(group.doubts)
-          // A follow-up comes with the questions and replies before it, so the teacher answers in context.
-          const before = first.followUpOf ? earlierInConversation(first, doubts) : []
+          const before = conversationBefore(group)
+          const answeringThis = voiceTurn?.key === group.key
           return (
-            <article key={group.key} className={'qq-card' + (open ? '' : ' qq-settled')} aria-labelledby={'qq-q-' + first.id}>
+            <article key={group.key} id={'qq-card-' + first.id} className={'qq-card' + (open ? '' : ' qq-settled') + (answeringThis ? ' qq-voice-card' : '')}
+              aria-labelledby={'qq-q-' + first.id} aria-current={answeringThis ? 'true' : undefined}>
               <div className="qq-meta">
                 <span className="qq-lesson">{first.lessonKind === 'video' ? <Video size={14} /> : <MessageCircleQuestion size={14} />}{demoTitle({ id: first.lessonId, title: first.lessonTitle }, tamil)}</span>
                 <span>{gradeName(first.grade, tamil)} · {subjectName(first.subjectId, tamil)}</span>
@@ -270,7 +365,7 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                   `${first.lessonKind === 'video' ? 'வீடியோவில்' : 'பாடத்தில்'} ${clock(first.atMs)}-இல்`)}</span>}
                 {voice.canSpeak && (readingKey === group.key
                   ? <button type="button" className="qq-button qq-listen" onClick={voice.stopVoice}><Square size={12} />{t('Stop', 'நிறுத்து')}</button>
-                  : <button type="button" className="qq-button qq-listen" onClick={() => listen(group, before)} aria-label={t('Listen to the question', 'கேள்வியைக் கேளுங்கள்')}
+                  : <button type="button" className="qq-button qq-listen" onClick={() => listen(group)} aria-label={t('Listen to the question', 'கேள்வியைக் கேளுங்கள்')}
                     aria-describedby={'qq-q-' + first.id}><Volume2 size={14} />{t('Listen', 'கேளுங்கள்')}</button>)}
               </div>
               {before.length > 0 && (
@@ -366,7 +461,7 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                     {dictation.available && (dictation.listening === group.key
                       ? <button type="button" className="qq-button qq-live" onClick={dictation.stop}><Square size={13} />{t('Stop speaking', 'பேசுவதை நிறுத்து')}</button>
                       : <button type="button" className="qq-button" disabled={busy !== null || dictation.listening !== null}
-                        onClick={() => { voice.stopVoice(); dictation.start(group.key, first.language, (text) => setDrafts((items) => {
+                        onClick={() => { if (answering.active) answering.stop(); else voice.stopVoice(); dictation.start(group.key, first.language, (text) => setDrafts((items) => {
                           const typed = (items[group.key] ?? draftFor(group)).trim()
                           return { ...items, [group.key]: typed ? typed + ' ' + text : text }
                         })) }}>

@@ -68,3 +68,13 @@
 .mq-note-problem { background: #fbeae6; color: #8f3214; }
 html[data-contrast="high"] .mq-panel { --mq-muted: #2d3a35; --mq-line: #6f7d76; }
 .mq-answer.mq-ai { background: #eef4f9; }
+/* A follow-up asked hands-free: what the student said, beside the conversation controls. */
+.mq-voice { --mq-ink: var(--ink, #192e2b); --mq-muted: var(--muted, #586760); --mq-line: var(--line, #dce2da); --mq-teal: var(--teal, #126c54); --mq-paper: var(--surface, #fff);
+  display: grid; gap: .45rem; margin: .7rem 0 0; padding: .7rem .8rem; border: 1px solid color-mix(in srgb, var(--mq-teal) 35%, var(--mq-line)); border-radius: 10px;
+  background: color-mix(in srgb, var(--mq-teal) 5%, var(--mq-paper)); color: var(--mq-ink); min-width: 0; }
+.mq-voice * { box-sizing: border-box; }
+.mq-voice-about { display: flex; gap: 6px; align-items: flex-start; margin: 0; color: var(--mq-muted); font-size: .8rem; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+.mq-voice-about svg { flex-shrink: 0; margin-top: 2px; color: var(--mq-teal); }
+.mq-voice-hint { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--mq-muted); font-size: .82rem; line-height: 1.45; }
+.mq-voice :is(button):focus-visible { outline: 3px solid #af6814; outline-offset: 2px; }
+html[data-contrast="high"] .mq-voice { --mq-muted: #2d3a35; --mq-line: #6f7d76; }

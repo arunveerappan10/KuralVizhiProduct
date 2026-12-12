@@ -8,7 +8,8 @@ import { normalize } from '../core/matching'
 import { askVideo, frameUrl, videoUrl } from '../videoApi'
 import { useStudyRecord } from './useStudyRecord'
 import { LanguageSwitch } from './LessonLibrary'
-import MyQuestions, { answersSpeech, SentNotice, useAnswerReader, type MyDoubts, type SentQuestion } from './MyQuestions'
+import MyQuestions, { SentNotice, useAnswerReader, type MyDoubts, type SentQuestion } from './MyQuestions'
+import { useVoiceFollowUp, VoiceFollowUpCard } from './VoiceFollowUp'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
 import './video.css'
@@ -77,16 +78,18 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
   const gapText = (gap: SkippedStep) => (tamil && gap.textTa ? gap.textTa : gap.text)
   const gapLanguage = (gap: SkippedStep): Language => (tamil && gap.textTa ? 'ta' : 'en')
 
+  // A follow-up question for the teacher, asked hands-free after hearing an answer.
+  const followUp = useVoiceFollowUp({ doubts, language, lessonId: lesson.id })
   const conversation = useConversation({
     voice,
-    onText: setHeard,
+    onText: (text) => { if (!followUp.onText(text)) setHeard(text) },
     onUtterance: handleUtterance,
-    paused: thinking || playing,
+    paused: thinking || playing || followUp.sending,
     silenceNotice: [phrase('I did not hear anything, so I have stopped listening. Pause the video or press Start talking to ask again.',
       'எதுவும் கேட்கவில்லை, அதனால் கேட்பதை நிறுத்திவிட்டேன். மீண்டும் கேட்க வீடியோவை நிறுத்துங்கள் அல்லது பேசத் தொடங்கு என்பதை அழுத்துங்கள்.')],
   })
 
-  const reader = useAnswerReader(conversation, voice, language)
+  const reader = useAnswerReader(conversation, voice, language, followUp.heard)
   const sendingPhrase = () => phrase('I am sending your question to your teacher. The answer will appear on this page.',
     'உங்கள் கேள்வியை உங்கள் ஆசிரியருக்கு அனுப்புகிறேன். பதில் இந்தப் பக்கத்தில் தோன்றும்.')
 
@@ -235,6 +238,7 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
 
   function handleUtterance(text: string) {
     setHeard('')
+    if (followUp.handle(text, conversation)) return
     // The tutor offered to explain a skipped step, and the student agreed.
     if (offer && agreeing.test(normalize(text))) {
       explainGap(offer)
@@ -280,7 +284,13 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
       case 'answers':
         if (doubts?.enabled) {
           const own = doubts.doubts.filter((doubt) => doubt.lessonId === lesson.id)
-          conversation.say(answersSpeech(own.length ? own : doubts.doubts, language))
+          followUp.readAnswers(own.length ? own : doubts.doubts, conversation)
+          return
+        }
+        break
+      case 'followUp':
+        if (doubts?.enabled) {
+          followUp.start(conversation)
           return
         }
         break
@@ -417,6 +427,7 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
             <p className="sw-talk-status" role="status">{status}{heard && state === 'listening' && <span className="sw-talk-heard">“{heard}”</span>}</p>
             {voice.voiceMessage && <p className="sw-talk-status">{voice.voiceMessage}</p>}
           </div>
+          {voice.canListen && <VoiceFollowUpCard followUp={followUp} talk={conversation} talking={conversation.talking} language={language} />}
 
           <ol className="vl-log" ref={log} aria-live="polite">
             {turns.length === 0 && <li className="vl-empty"><Sparkles size={18} />{t('Your conversation appears here. Answers are spoken aloud.', 'உங்கள் உரையாடல் இங்கே தோன்றும். பதில்கள் குரலில் சொல்லப்படும்.')}</li>}

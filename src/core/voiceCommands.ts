@@ -17,6 +17,8 @@ export type VoiceCommand =
   | { kind: 'teacher' }
   /** Read the teachers' answers to the student's questions. */
   | { kind: 'answers' }
+  /** Ask the teacher a follow-up question about an answer the student heard. */
+  | { kind: 'followUp' }
   /** List the steps the teacher skipped in this class. */
   | { kind: 'gaps' }
 
@@ -39,6 +41,8 @@ const patterns: [RegExp, VoiceCommand][] = [
   [/^(?:(?:இதை|இந்தக் கேள்வியை|என் கேள்வியை) )?(?:(?:ஆசிரியரிடம்|டீச்சரிடம்) (?:கேள|கேட்க)\S*|(?:ஆசிரியருக்கு|டீச்சருக்கு) அனுப்ப\S*)$/u, { kind: 'teacher' }],
   [/^(?:(?:(?:read|play|tell me|show me|what (?:are|is|was)) )?(?:(?:my|the) )?(?:teacher s|teachers) (?:answers?|replies|reply)|my questions|my answers|(?:did|has) my teacher (?:answered|answer|replied|reply)(?: yet)?|what did my teacher (?:say|answer|reply))$/u, { kind: 'answers' }],
   [/^(?:என் கேள்விகள்|(?:ஆசிரியர்|ஆசிரியரின்|டீச்சர்) பதில்\S*|(?:என் )?கேள்விகளுக்கு\S* பதில்\S*)$/u, { kind: 'answers' }],
+  [/^(?:(?:i (?:want|would like|d like) to |let me |can i |could i |may i )?ask (?:a |another |1 more )?follow ?up(?: question)?|(?:i (?:have|ve got|got) )?(?:a |another |1 more )?follow ?up(?: question)?|(?:a )?follow ?up(?: question)? (?:for|to) (?:my |the )?teacher)$/u, { kind: 'followUp' }],
+  [/^(?:ஒரு |இன்னொரு |இன்னும் ஒரு )?(?:தொடர் கேள்வி|ஃபாலோ ?அப்)(?: (?:கேள்|கேட்க வேண்டும்|கேட்கணும்|கேட்க|இருக்கிறது|இருக்கு)\S*)?$/u, { kind: 'followUp' }],
   [/^(?:what did (?:my |the )?teacher (?:skip|miss|leave out)|(?:which|what) steps? did (?:my |the )?teacher (?:skip|miss)|(?:the )?(?:skipped|missed|missing) steps?|what was (?:skipped|missed))$/u, { kind: 'gaps' }],
   [/^(?:ஆசிரியர் (?:விட்டது|விட்டவை|விட்டுவிட்டது|தவறவிட்டது|விளக்காதது) (?:என்ன|எவை)|(?:விடுபட்ட|விட்டுப்போன|விட்ட) (?:படிகள்|படி)\S*)$/u, { kind: 'gaps' }],
   [/^(?:(?:go to |open )?(?:the )?(?:lesson )?library|other lessons|change (?:the )?lesson|go home|பாட நூலகம்|நூலகம்|நூலகத்துக்கு\S* போ|வேறு பாடம்)$/u, { kind: 'library' }],
@@ -88,4 +92,55 @@ export function parseVoiceCommand(text: string): VoiceCommand | null {
     for (const [pattern, command] of patterns) if (pattern.test(candidate)) return command
   }
   return null
+}
+
+/**
+ * Spoken controls while KuralVizhi takes down a question or an answer by voice, reads it back, and waits for the
+ * go-ahead to send it.
+ */
+export type ReplyCommand = 'send' | 'cancel' | 'add' | 'skip' | 'same' | 'right' | 'repeat' | 'stop' | 'help'
+
+// Full control phrases, which never stand for an answer. Refusals come first, so "do not send it" is never "send it".
+const controlPatterns: [RegExp, ReplyCommand][] = [
+  [/^(?:cancel(?: (?:it|that|this))?|never ?mind|forget (?:it|that|about it)|(?:don t|do not) send(?: (?:it|that|this))?|ரத்து(?: ?செய்\S*)?|அனுப்ப வேண்டாம்|அனுப்பாதே\S*|அனுப்பாதீர்கள்|கேன்சல்\S*)$/u, 'cancel'],
+  [/^(?:stop answering(?: by voice)?|stop reading)$/u, 'stop'],
+  [/^(?:(?:send |use )?(?:the )?same answer(?: (?:again|as before))?|same as before|அதே பதில்\S*(?: (?:அனுப்பு|சொல்லு)\S*)?)$/u, 'same'],
+  [/^(?:(?:(?:kuralvizhi s|kural vizhi s|the|its|your) )?explanation is (?:right|correct|fine|good)|kural ?vizhi (?:is|was) (?:right|correct)|confirm(?: (?:it|that|this|the explanation))?|i confirm(?: it)?|விளக்கம் சரி\S*|சரியான விளக்கம்|உறுதி ?செய்\S*)$/u, 'right'],
+  [/^(?:add more|add (?:something|some more|to (?:it|that|this|the answer|my answer|my question))|more|continue|keep going|let me add(?: (?:something|more))?|i (?:want|would like|d like) to add(?: (?:something|more))?|(?:இன்னும்|மேலும்) சேர்\S*|தொடர்ந்து(?: சொல்\S*)?|இன்னும் (?:சொல்ல வேண்டும்|சொல்லணும்|இருக்கிறது|இருக்கு))$/u, 'add'],
+  [/^(?:skip|skip (?:it|this|that|this 1|this question)|next|next (?:question|1)|pass|later|(?:i ll )?answer (?:it |this )?later|move on|go to the next(?: question)?|ஸ்கிப்|அடுத்த\S*(?: கேள்வி\S*)?|பிறகு(?: (?:சொல்கிறேன்|பார்க்கலாம்|பதில் சொல்கிறேன்))?|அப்புறம்|நெக்ஸ்ட்)$/u, 'skip'],
+  [/^(?:send|send (?:it|this|that)(?: now)?|send now|send (?:the |my |this )?(?:answer|question)|send (?:it |this |that )?to (?:the )?(?:student|students|everyone|all|all of them|them|him|her)|yes send(?: it)?|go ahead and send(?: it)?|அனுப்பு\S*|அனுப்பி ?விடு\S*|சென்ட்|செண்ட்|சென்ட் (?:பண்ணு|செய்)\S*)$/u, 'send'],
+  [/^(?:read (?:it|that|the question|my answer|the answer|my question) (?:again|back)|read (?:it|that) back|repeat (?:the question|my answer|the answer|my question)|கேள்வியை மீண்டும் (?:படி|சொல்லு)\S*|மீண்டும் படி\S*)$/u, 'repeat'],
+]
+
+// After a read-back, a plain "yes" or "no" answers the question "shall I send it?".
+const goAheadPatterns: [RegExp, ReplyCommand][] = [
+  [/^(?:no|nope|no thanks|no thank you|not that|wrong|that s wrong|that is wrong|வேண்டாம்|இல்லை|தவறு)$/u, 'cancel'],
+  [/^(?:yes|yeah|yep|yes please|ok|okay|sure|go ahead|right|correct|(?:it|that|this) (?:s|is) (?:right|correct|fine)|ஆம்|ஆமாம்|சரி|சரிதான்|சரியானது|ஓகே|யெஸ்|கரெக்ட்)$/u, 'send'],
+]
+
+/**
+ * A control spoken while KuralVizhi waits for a question or an answer (`content`), or for the go-ahead to send what
+ * it read back (`go-ahead`). While it waits for content, "yes", "no" or "correct" can be the answer itself, so only
+ * full control phrases count.
+ */
+export function parseReplyCommand(text: string, waitingFor: 'content' | 'go-ahead'): ReplyCommand | null {
+  const spoken = normalize(text)
+  const lists = waitingFor === 'go-ahead' ? [controlPatterns, goAheadPatterns] : [controlPatterns]
+  for (const candidate of [spoken, spoken.replace(leading, '').replace(trailing, '')]) {
+    if (!candidate) continue
+    for (const list of lists) for (const [pattern, command] of list) if (pattern.test(candidate)) return command
+  }
+  const command = parseVoiceCommand(text)
+  switch (command?.kind) {
+    case 'stop':
+    case 'repeat':
+    case 'help':
+      return command.kind
+    case 'teacher':
+      return 'send'
+    case 'next':
+      return 'skip'
+    default:
+      return null
+  }
 }

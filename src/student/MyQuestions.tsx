@@ -5,6 +5,7 @@ import { doubtsChanged, listDoubts, markDoubtsSeen, onDoubtsChanged, sendDoubt, 
 import { localMessage } from '../i18n'
 import type { ListenHandlers, SpeechPart } from './useLessonVoice'
 import { demoTitle } from './tamilDemo'
+import { answersRead, teacherOf, teachersOf } from './followUpSpeech'
 import './myQuestions.css'
 
 /** A student's questions for their teachers. New answers arrive while a page is open. */
@@ -57,13 +58,6 @@ export function useMyDoubts(enabled: boolean) {
 }
 
 export type MyDoubts = ReturnType<typeof useMyDoubts>
-
-/** The teachers a question goes to, such as "Kavitha Raman", or "your teacher" when nobody is assigned. */
-export function teachersOf(doubt: Pick<DoubtView, 'teachers'>, tamil: boolean): string {
-  const names = doubt.teachers.map((teacher) => (tamil ? teacher.nameTa : teacher.name))
-  if (!names.length) return tamil ? 'உங்கள் ஆசிரியர்' : 'your teacher'
-  return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + (tamil ? ' அல்லது ' : ' or ') + names[names.length - 1]
-}
 
 /** A question on its way to the teacher, shown under the answer that prompted it. */
 export interface SentQuestion {
@@ -131,9 +125,12 @@ export function answerSpeech(doubt: DoubtView, language: Language): SpeechPart[]
   ]
 }
 
-/** Reads one answer aloud, and knows which answer is being read so that its button can stop it. */
+/**
+ * Reads one answer aloud, and knows which answer is being read so that its button can stop it. `onRead` hears which
+ * answer was read, so that a spoken "follow up" continues that conversation.
+ */
 export function useAnswerReader(conversation: { say(parts: SpeechPart[]): void; lastSaid(): SpeechPart[] | null },
-  voice: { voiceState: string; stopVoice(): void }, language: Language) {
+  voice: { voiceState: string; stopVoice(): void }, language: Language, onRead?: (doubt: DoubtView) => void) {
   const reading = useRef<{ id: string; parts: SpeechPart[] } | null>(null)
   const current = reading.current
   return {
@@ -141,6 +138,7 @@ export function useAnswerReader(conversation: { say(parts: SpeechPart[]): void; 
     listen(doubt: DoubtView) {
       const parts = answerSpeech(doubt, language)
       reading.current = { id: doubt.id, parts }
+      onRead?.(doubt)
       conversation.say(parts)
     },
     stop: () => voice.stopVoice(),
@@ -150,7 +148,7 @@ export function useAnswerReader(conversation: { say(parts: SpeechPart[]): void; 
 /** What to say when the student asks for their answers by voice. */
 export function answersSpeech(doubts: DoubtView[], language: Language): SpeechPart[] {
   const tamil = language === 'ta'
-  const replied = doubts.filter((doubt) => doubt.status !== 'open').slice(0, 3)
+  const replied = answersRead(doubts)
   const waiting = doubts.filter((doubt) => doubt.status === 'open').length
   if (!doubts.length) {
     return [{ text: tamil ? 'நீங்கள் இன்னும் ஆசிரியருக்குக் கேள்வி எதுவும் அனுப்பவில்லை. ஒரு கேள்வியைக் கேட்டபின் ‘ஆசிரியரிடம் கேள்’ என்று சொல்லுங்கள்.'
@@ -242,8 +240,6 @@ export default function MyQuestions({ doubts, language, lessonId, speakingId, on
   const ordered = conversations(shown).sort((a, b) => rank(a) - rank(b) || touched(b).localeCompare(touched(a)))
   const visible = all ? ordered : ordered.slice(0, 3)
   const newCount = shown.filter((doubt) => fresh.current.has(doubt.id)).length
-  /** The teacher who replied, or the teachers a question goes to. */
-  const teacherOf = (doubt: DoubtView, inTamil: boolean) => (inTamil ? doubt.teacherNameTa : doubt.teacherName) ?? teachersOf(doubt, inTamil)
 
   function listenFor(latest: DoubtView, threadId: string) {
     if (!voice?.canListen) return

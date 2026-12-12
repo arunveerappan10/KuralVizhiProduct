@@ -54,6 +54,32 @@ async function check(page, where) {
 }
 
 const settle = (page, ms = 800) => page.waitForTimeout(ms)
+/**
+ * Scripted speech for the hands-free steps, so they run without a microphone: each recognition gives the next phrase in
+ * window.voiceTest.heard, and speech ends at once.
+ */
+function scriptedSpeech() {
+  const test = window.voiceTest = { heard: [], spoken: [] }
+  class Recognizer {
+    start() {
+      if (!test.heard.length) return
+      const words = test.heard.shift()
+      setTimeout(() => {
+        this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: words }], { isFinal: true })] })
+        this.onend?.()
+      }, 30)
+    }
+    stop() {}
+    abort() {}
+  }
+  Object.defineProperty(window, 'SpeechRecognition', { value: Recognizer, configurable: true })
+  window.speechSynthesis.getVoices = () => []
+  window.speechSynthesis.speak = (utterance) => {
+    test.spoken.push(utterance.text)
+    setTimeout(() => utterance.onend?.(), 10)
+  }
+  window.speechSynthesis.cancel = () => {}
+}
 const url = (route) => new URL('/#/' + route, base).href
 /** A new browser window for one person, signed in from the sign-in page as a sample account. */
 async function open(role, button) {
@@ -200,13 +226,26 @@ try {
   assert.equal((await page.request.post(doubtsUrl, {
     data: { lessonId: sky.lessonId, question: 'சூரிய ஒளி ஏன் சிதறுகிறது?', language: 'ta', reason: 'student', followUpOf: sky.id }, headers: { origin: base.origin },
   })).status(), 201)
+  await kavitha.addInitScript(scriptedSpeech)
   await kavitha.reload()
   const followUp = kavitha.locator('.qq-card').filter({ hasText: 'சூரிய ஒளி ஏன் சிதறுகிறது?' })
   await followUp.getByText('இந்த உரையாடலில் முன்பு', { exact: true }).waitFor()
   await check(kavitha, 'student questions, a follow-up')
-  await followUp.getByLabel('உங்கள் பதில்', { exact: true }).fill('நீல ஒளி காற்றின் சிறு துகள்களில் அதிகம் சிதறுகிறது.')
+  // Kavitha answers it by voice: KuralVizhi reads the follow-up, hears the Tamil answer and reads it back before sending.
+  const spokenAnswer = 'நீல ஒளி காற்றின் சிறு துகள்களில் அதிகம் சிதறுகிறது.'
+  await kavitha.evaluate((words) => { window.voiceTest.heard.push(words) }, spokenAnswer)
+  await kavitha.getByRole('button', { name: 'குரலால் பதில் சொல்லுங்கள்', exact: true }).click()
+  const answerBox = followUp.getByLabel('உங்கள் பதில்', { exact: true })
+  for (let attempt = 0; (await answerBox.inputValue()) !== spokenAnswer; attempt++) {
+    assert.ok(attempt < 50, 'The spoken answer appears in its box')
+    await settle(kavitha, 100)
+  }
+  await kavitha.locator('.qq-voice-status').getByText('‘அனுப்பு’ அல்லது ‘இன்னும் சேர்’', { exact: false }).waitFor()
+  assert.ok((await kavitha.evaluate(() => window.voiceTest.spoken.join(' '))).includes('உங்கள் பதில்: ' + spokenAnswer), 'The answer is read back in Tamil')
+  await check(kavitha, 'student questions, answering by voice')
   await followUp.getByRole('button', { name: 'பதிலை அனுப்பு', exact: true }).click()
   await kavitha.getByRole('status').filter({ hasText: 'பதில் அனுப்பப்பட்டது.' }).waitFor()
+  await kavitha.getByRole('button', { name: 'குரல் வழிப் பதிலை நிறுத்து', exact: true }).click()
   // Where her classes got lost: a lesson's busiest part, another part, the table of every part, and a column pointed at.
   await kavitha.goto(url('insights'))
   await kavitha.getByRole('heading', { name: 'உங்கள் வகுப்பு எங்கே தடுமாறியது', exact: true }).waitFor()
@@ -243,6 +282,7 @@ try {
 
   // Back to Nila: My lessons lists the answers, with the lessons' Tamil names. Pages she may not open say so in Tamil.
   await page.goto(url('library'))
+  await page.addInitScript(scriptedSpeech)
   await page.reload()
   await page.locator('.mq-panel').getByText('பருப்பொருளின் நிலைகள்').first().waitFor()
   await page.locator('.mq-panel').getByText('பின்னங்களைக் கூட்டுதல்').first().waitFor()
@@ -255,6 +295,16 @@ try {
   await settle(page, 500)
   await check(page, 'my lessons, a follow-up question')
   await sky2.getByRole('button', { name: 'ரத்துசெய்', exact: true }).click()
+  // A follow-up asked hands-free: after "my questions", "follow up" and the question, the card shows it in Tamil.
+  await page.evaluate(() => { window.voiceTest.heard.push('என் கேள்விகள்', 'தொடர் கேள்வி', 'நீல ஒளி மட்டும் ஏன் அதிகம் சிதறுகிறது?') })
+  await page.getByRole('button', { name: 'குரலால் பாடத்தைத் திற', exact: true }).click()
+  const spokenCard = page.getByRole('region', { name: 'உங்கள் தொடர் கேள்வி' })
+  await spokenCard.getByText('நீல ஒளி மட்டும் ஏன் அதிகம் சிதறுகிறது?', { exact: false }).waitFor()
+  await spokenCard.getByRole('button', { name: 'கவிதா ராமன் அவர்களுக்கு அனுப்பு', exact: true }).waitFor()
+  await check(page, 'my lessons, a follow-up asked by voice')
+  await spokenCard.getByRole('button', { name: 'ரத்துசெய்', exact: true }).click()
+  await spokenCard.waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'உரையாடலை நிறுத்து', exact: true }).click()
   for (const route of ['student/demo-linear', 'upload', 'school']) {
     await page.goto(url(route))
     await settle(page, 1200)

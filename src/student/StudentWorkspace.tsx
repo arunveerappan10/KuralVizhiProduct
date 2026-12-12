@@ -15,7 +15,8 @@ import {
 } from '../core'
 import { normalize, previousStep } from '../core/matching'
 import LessonLibrary, { demoSubject, LanguageSwitch, type Language } from './LessonLibrary'
-import MyQuestions, { answersSpeech, SentNotice, useAnswerReader, useMyDoubts, type MyDoubts, type SentQuestion } from './MyQuestions'
+import MyQuestions, { SentNotice, useAnswerReader, useMyDoubts, type MyDoubts, type SentQuestion } from './MyQuestions'
+import { useVoiceFollowUp, VoiceFollowUpCard } from './VoiceFollowUp'
 import { handsFreeHandoff, useConversation } from './useConversation'
 import { useLessonVoice, type SpeechPart } from './useLessonVoice'
 import { idleMs, useLastActivity, useStudyRecord } from './useStudyRecord'
@@ -153,19 +154,21 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
     return () => window.clearInterval(timer)
   }, [lesson, step, record, lastActivity])
 
+  // A follow-up question for the teacher, asked hands-free after hearing an answer.
+  const followUp = useVoiceFollowUp({ doubts, language, lessonId: lesson.id })
   const conversation = useConversation({
     voice,
     onUtterance: handleUtterance,
-    onText: (text) => setQuestion(text.slice(0, 600)),
-    // The microphone stays closed while the teacher's recording plays or the AI tutor is thinking.
-    paused: audioPlaying || thinking,
+    onText: (text) => { if (!followUp.onText(text)) setQuestion(text.slice(0, 600)) },
+    // The microphone stays closed while the teacher's recording plays, the AI tutor is thinking or a follow-up is sending.
+    paused: audioPlaying || thinking || followUp.sending,
     silenceNotice: [phrase('I did not hear anything, so I have stopped listening. Press Start talking when you are ready.',
       'எதுவும் கேட்கவில்லை, அதனால் கேட்பதை நிறுத்திவிட்டேன். தயாரானதும் ‘பேசத் தொடங்கு’ பொத்தானை அழுத்துங்கள்.')],
   })
 
   listening.current = () => audioPlaying || conversation.isActive() || Boolean(window.speechSynthesis?.speaking)
 
-  const reader = useAnswerReader(conversation, voice, language)
+  const reader = useAnswerReader(conversation, voice, language, followUp.heard)
   const lessonDoubts = doubts.doubts.filter((doubt) => doubt.lessonId === lesson.id)
   const sendingPhrase = () => phrase('I am sending your question to your teacher. The answer will appear on this page.',
     'உங்கள் கேள்வியை உங்கள் ஆசிரியருக்கு அனுப்புகிறேன். பதில் இந்தப் பக்கத்தில் தோன்றும்.')
@@ -316,8 +319,8 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
       ...(example ? [phrase(`You can ask a question, for example: ${example}`, `கேள்வி கேட்கலாம். உதாரணமாக: ${example}`)] : []),
       phrase('You can also say next, back, describe the board, repeat, play the recording, Tamil, or stop.',
         'அடுத்தது, பின்னால், பலகையை விவரி, மீண்டும் சொல்லு, ஆசிரியர் குரலை இயக்கு, English, நிறுத்து என்றும் சொல்லலாம்.'),
-      ...(doubts.enabled ? [phrase('To send your question to your teacher, say ask my teacher. To hear their answers, say my questions.',
-        'கேள்வியை ஆசிரியருக்கு அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்றும், அவர்களின் பதில்களைக் கேட்க ‘என் கேள்விகள்’ என்றும் சொல்லுங்கள்.')] : []),
+      ...(doubts.enabled ? [phrase('To send your question to your teacher, say ask my teacher. To hear their answers, say my questions, then say follow up to ask more.',
+        'கேள்வியை ஆசிரியருக்கு அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்றும், அவர்களின் பதில்களைக் கேட்க ‘என் கேள்விகள்’ என்றும், பிறகு மேலும் கேட்க ‘தொடர் கேள்வி’ என்றும் சொல்லுங்கள்.')] : []),
     ]
   }
 
@@ -345,6 +348,10 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
 
   /** One complete spoken utterance in hands-free mode: a control word, or a question about the lesson. */
   function handleUtterance(text: string) {
+    if (followUp.handle(text, conversation)) {
+      setQuestion('')
+      return
+    }
     const command = parseVoiceCommand(text)
     if (!command) {
       submitQuestion(text)
@@ -395,7 +402,10 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
         }
         return
       case 'answers':
-        conversation.say(answersSpeech(lessonDoubts.length ? lessonDoubts : doubts.doubts, language))
+        followUp.readAnswers(lessonDoubts.length ? lessonDoubts : doubts.doubts, conversation)
+        return
+      case 'followUp':
+        followUp.start(conversation)
         return
       case 'gaps':
         conversation.say([phrase('Ask about anything that is not clear. When the lesson does not explain it, KuralVizhi explains it and tells your teacher.',
@@ -556,6 +566,7 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
               </button>
               <p className="sw-talk-status" role="status">{talkStatus[talkState]}</p>
             </div>}
+            {voice.canListen && <VoiceFollowUpCard followUp={followUp} talk={conversation} talking={conversation.talking} language={language} />}
             <form className="sw-question-form" onSubmit={submitForm}>
               <textarea rows={2} maxLength={600} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder={voice.voiceState === 'listening'
                 ? (tamil ? 'கேட்கிறது… உங்கள் கேள்வியைப் பேசுங்கள்' : 'Listening… ask your question aloud')
