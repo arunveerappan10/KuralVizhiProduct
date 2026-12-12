@@ -5,6 +5,7 @@ import { subjectOf } from '../auth/access'
 import { isStudent, studentGrade, teacherGrades, teacherClassList, type Account, type Teacher } from '../auth/accounts'
 import { listDoubts, listPeople, schoolReport } from '../schoolApi'
 import { deleteVideo, frameUrl, listVideos, retryVideo, tutorStatus, updateVideo, uploadVideo, type TutorStatus } from '../videoApi'
+import { noAiNoticeText } from './videoNotice'
 import { localMessage, problemText, useWords } from '../i18n'
 import '../student/video.css'
 
@@ -276,7 +277,11 @@ export default function VideoUpload({ account, onOpenStudent, onOpenQuestions }:
               {video.status === 'processing' && <Progress lesson={video} />}
               {video.status === 'failed' && <p className="vu-error">{localMessage(video.error ?? '', tamil)}</p>}
               {video.status === 'ready' && video.notes && <p className="vu-summary">{tamil && video.notes.summaryTa ? video.notes.summaryTa : video.notes.summary}</p>}
-              {video.status === 'ready' && video.notice && <p className="vu-ai"><AlertTriangle size={16} />{localMessage(video.notice, tamil)}</p>}
+              {video.status === 'ready' && video.notice && (() => {
+                // A notice saved before an AI key was added says what to do now that AI is on.
+                const notice = noAiNoticeText(video.notice, ai, tamil) ?? localMessage(video.notice, tamil)
+                return notice && <p className="vu-ai"><AlertTriangle size={16} />{notice}</p>
+              })()}
               {video.notes && (
                 <details className="vu-notes">
                   <summary>{t(`Review what the tutor learned (${video.notes.sections.length} parts)`, `குரல்விழி கற்றுக்கொண்டதைச் சரிபாருங்கள் (${video.notes.sections.length} பகுதிகள்)`)}</summary>

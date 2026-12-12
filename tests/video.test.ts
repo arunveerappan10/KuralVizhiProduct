@@ -9,6 +9,8 @@ import test, { type TestContext } from 'node:test'
 import { promisify } from 'node:util'
 import ffmpeg from 'ffmpeg-static'
 import { createApp } from '../server/app'
+import { noTutorNotice } from '../server/video/providers'
+import { noAiNoticeText } from '../src/teacher/videoNotice'
 import { distinctMoments, parseMediaInfo, sampleTimes, splitAtPauses } from '../server/video/media'
 import { quoteTeacher } from '../server/video/store'
 import { tidyTranscript } from '../server/video/transcribe'
@@ -225,6 +227,18 @@ test('an uploaded class becomes a lesson with board photos, a transcript, AI not
   assert.equal(removed.status, 204)
   await assert.rejects(stat(path.join(directory, 'videos', lesson.id)))
   assert.equal((await fetch(`${base}/videos/${lesson.id}`)).status, 404)
+})
+
+test('a notice saved before an AI key was added tells the teacher to create AI notes once AI is on', () => {
+  const old = 'AI explanations are off because the server has no ANTHROPIC_API_KEY. Students can still ask about what the teacher said.'
+  for (const notice of [old, noTutorNotice]) {
+    assert.equal(noAiNoticeText(notice, true, false), 'This video was processed before AI was switched on. Select Create AI notes to add its study notes.')
+    assert.match(noAiNoticeText(notice, false, false) ?? '', /^AI explanations are off because the server has no AI provider\. Add a free GEMINI_API_KEY/)
+    assert.equal(noAiNoticeText(notice, null, false), '', 'Nothing is said until the server says whether AI is on')
+    // Tamil, apart from AI and the names of settings.
+    for (const ai of [true, false]) assert.doesNotMatch(noAiNoticeText(notice, ai, true)!.replace(/\bAI\b|[A-Z]+(?:_[A-Z]+)+/g, ''), /[A-Za-z]/)
+  }
+  assert.equal(noAiNoticeText('The AI notes could not be created. Students can still ask about what the teacher said.', true, false), null)
 })
 
 test('without the AI tutor, or when it fails, answers quote the teacher', async (t) => {

@@ -5,7 +5,7 @@ import {
   type Language, type SkippedStep, type TutorReply, type TutorTurn, type VideoLesson,
 } from '../core'
 import { normalize } from '../core/matching'
-import { askVideo, frameUrl, videoUrl } from '../videoApi'
+import { askVideo, frameUrl, tutorStatus, videoUrl } from '../videoApi'
 import { useStudyRecord } from './useStudyRecord'
 import { LanguageSwitch } from './LessonLibrary'
 import MyQuestions, { SentNotice, useAnswerReader, type MyDoubts, type SentQuestion } from './MyQuestions'
@@ -61,6 +61,8 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
   // Questions sent to the teacher from this page, by question text.
   const [sent, setSent] = useState<Record<string, SentQuestion>>({})
   const canAskTeacher = Boolean(doubts?.enabled)
+  // Whether the server has an AI tutor now. A video processed before a key was added still carries a notice from then.
+  const [aiOn, setAiOn] = useState<boolean | null>(null)
   const nextTurn = useRef(0)
   const lastMoment = useRef<number | null>(null)
   const record = useStudyRecord(lesson.id, recordActivity)
@@ -145,6 +147,10 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
     return [phrase('Ask any question about the class. You can also say: summary, quiz me, explain it more simply, what did my teacher skip, next part, play it, Tamil, or stop. To ask while the video plays, pause it.',
       'வகுப்பைப் பற்றி எந்தக் கேள்வியும் கேட்கலாம். சுருக்கம் சொல்லு, என்னைச் சோதி, எளிமையாகச் சொல்லு, விடுபட்ட படிகள், அடுத்த பகுதி, காட்டு, ஆங்கிலம், நிறுத்து என்றும் சொல்லலாம். வீடியோ ஓடும்போது கேட்க, அதை நிறுத்துங்கள்.')]
   }
+
+  useEffect(() => {
+    tutorStatus().then((status) => setAiOn(status.ai)).catch(() => undefined)
+  }, [])
 
   // Opening the lesson is the student's go-ahead, so the tutor starts talking straight away.
   useEffect(() => {
@@ -466,7 +472,7 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
               <button type="submit" disabled={!typed.trim() || thinking} aria-label={t('Ask', 'கேள்')}><ArrowUp size={17} /></button>
             </form>
           </details>
-          {lesson.notice && <p className="vl-notice">{t('This server answers by quoting the teacher. AI explanations are switched off.', 'இந்தச் சர்வர் ஆசிரியரின் சொற்களை மட்டும் சொல்கிறது. AI விளக்கங்கள் அணைக்கப்பட்டுள்ளன.')}</p>}
+          {aiOn === false && <p className="vl-notice">{t('This server answers by quoting the teacher. AI explanations are switched off.', 'இந்தச் சர்வர் ஆசிரியரின் சொற்களை மட்டும் சொல்கிறது. AI விளக்கங்கள் அணைக்கப்பட்டுள்ளன.')}</p>}
         </aside>
 
         <div className="vl-main">
