@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock3, Eye, LoaderCircle, MessageCircleQuestion, Mic, RefreshCw, Send, Square, Users, Video, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock3, Eye, LoaderCircle, MessageCircleQuestion, Mic, RefreshCw, Send, Square, Users, Video, Volume2, X } from 'lucide-react'
 import { clock, doubtGroupKey, earlierInConversation, gradeName, subjectName, textLanguage, type DoubtView, type Language } from '../core'
 import type { Teacher } from '../auth/accounts'
 import { answerDoubts, closeDoubts, doubtsChanged, listDoubts } from '../schoolApi'
 import { localMessage, problemText, useWords } from '../i18n'
 import { demoTitle } from '../student/tamilDemo'
+import { useLessonVoice } from '../student/useLessonVoice'
+import { questionSpeech } from './questionSpeech'
 import './questions.css'
 
 /** The same question about the same lesson, from one or more students. Teachers answer it once. */
@@ -122,7 +124,10 @@ function useDictation() {
 
 /** Students' questions that their lesson could not answer, or that they sent to the teacher. */
 export default function QuestionQueue({ account, onOpenLesson }: { account: Teacher; onOpenLesson: (id: string) => void }) {
-  const { t, tamil } = useWords()
+  const { t, tamil, language } = useWords()
+  // Listen reads a question card aloud. The card being read, so that its button can stop it.
+  const voice = useLessonVoice(language)
+  const [reading, setReading] = useState<string | null>(null)
   const [doubts, setDoubts] = useState<DoubtView[] | null>(null)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<'open' | 'settled'>('open')
@@ -160,6 +165,21 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
   // Earlier answers to the same question, so a repeated question can get the same answer in one step.
   const earlier = new Map(settled.filter((group) => group.first.answer).map((group) => [group.key, group.first]))
   const shown = tab === 'open' ? waiting : settled
+
+  const readingKey = voice.voiceState === 'speaking' ? reading : null
+
+  /** Reads who asked, the question in its own language, and what KuralVizhi said or the reply. */
+  function listen(group: Group, earlier: DoubtView[]) {
+    dictation.stop()
+    setReading(group.key)
+    const { first } = group
+    const parts = questionSpeech({
+      doubts: group.doubts, earlier, lesson: demoTitle({ id: first.lessonId, title: first.lessonTitle }, tamil),
+      askedBy: askedBy(group.doubts, tamil), you: account.id, tamil,
+    })
+    // Speech is split at each full stop or question mark, so a closing quotation mark would be spoken on its own.
+    voice.speak(parts.map((part) => ({ ...part, text: part.text.replace(/[“”]/gu, '') })))
+  }
 
   function draftFor(group: Group): string {
     return drafts[group.key] ?? (tab === 'settled' ? group.first.answer ?? '' : '')
@@ -248,6 +268,10 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                 <span>{gradeName(first.grade, tamil)} · {subjectName(first.subjectId, tamil)}</span>
                 {first.atMs !== undefined && <span><Clock3 size={13} />{t(`at ${clock(first.atMs)}${first.lessonKind === 'video' ? ' in the video' : ' in the lesson'}`,
                   `${first.lessonKind === 'video' ? 'வீடியோவில்' : 'பாடத்தில்'} ${clock(first.atMs)}-இல்`)}</span>}
+                {voice.canSpeak && (readingKey === group.key
+                  ? <button type="button" className="qq-button qq-listen" onClick={voice.stopVoice}><Square size={12} />{t('Stop', 'நிறுத்து')}</button>
+                  : <button type="button" className="qq-button qq-listen" onClick={() => listen(group, before)} aria-label={t('Listen to the question', 'கேள்வியைக் கேளுங்கள்')}
+                    aria-describedby={'qq-q-' + first.id}><Volume2 size={14} />{t('Listen', 'கேளுங்கள்')}</button>)}
               </div>
               {before.length > 0 && (
                 <div className="qq-thread">
@@ -342,10 +366,10 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                     {dictation.available && (dictation.listening === group.key
                       ? <button type="button" className="qq-button qq-live" onClick={dictation.stop}><Square size={13} />{t('Stop speaking', 'பேசுவதை நிறுத்து')}</button>
                       : <button type="button" className="qq-button" disabled={busy !== null || dictation.listening !== null}
-                        onClick={() => dictation.start(group.key, first.language, (text) => setDrafts((items) => {
-                          const before = (items[group.key] ?? draftFor(group)).trim()
-                          return { ...items, [group.key]: before ? before + ' ' + text : text }
-                        }))}>
+                        onClick={() => { voice.stopVoice(); dictation.start(group.key, first.language, (text) => setDrafts((items) => {
+                          const typed = (items[group.key] ?? draftFor(group)).trim()
+                          return { ...items, [group.key]: typed ? typed + ' ' + text : text }
+                        })) }}>
                         <Mic size={15} />{t('Speak answer', 'பதிலைப் பேசுங்கள்')}
                       </button>)}
                     {open && <button type="button" className="qq-button qq-quiet" disabled={busy !== null} onClick={() => void act(group, 'close')}>

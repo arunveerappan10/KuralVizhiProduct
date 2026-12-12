@@ -247,7 +247,7 @@ try {
   await page.locator('.mq-panel').getByText('பருப்பொருளின் நிலைகள்').first().waitFor()
   await page.locator('.mq-panel').getByText('பின்னங்களைக் கூட்டுதல்').first().waitFor()
   await check(page, 'my lessons, with answers')
-  // The conversation shows her follow-up and its answer, and the box for another follow-up is in Tamil too.
+  // The conversation shows Nila's follow-up and its answer, and the box for another follow-up is in Tamil too.
   const sky2 = page.locator('.mq-item').filter({ hasText: 'சூரிய ஒளி ஏன் சிதறுகிறது?' })
   await sky2.getByText('உங்கள் தொடர் கேள்வி', { exact: true }).waitFor()
   await sky2.getByRole('button', { name: 'இதைப் பற்றித் தொடர் கேள்வி கேளுங்கள்: சூரிய ஒளி ஏன் சிதறுகிறது?', exact: true }).click()

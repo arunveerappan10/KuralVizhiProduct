@@ -178,6 +178,16 @@ try {
   await earlier.getByText(question).waitFor()
   await earlier.getByText('You replied:', { exact: true }).waitFor()
   await earlier.getByText(answer).waitFor()
+  // Listen reads the follow-up with the conversation so far, so the teacher can answer without reading the screen.
+  await followCard.getByRole('button', { name: 'Listen to the question', exact: true }).click()
+  await teacher.waitForFunction(text => window.voiceTest.spoken.join(' ').includes(text), followUp)
+  const heardByTeacher = await teacher.evaluate(() => window.voiceTest.spoken.join(' '))
+  let said = -1
+  for (const phrase of ['Karthik M asked a follow-up in Linear Equations.', 'Earlier, they asked:', question, 'You replied:', answer, 'Now they ask:', followUp]) {
+    const found = heardByTeacher.indexOf(phrase, said + 1)
+    assert.ok(found > said, 'Listen says, in order: ' + phrase)
+    said = found
+  }
   await teacher.evaluate(words => { window.voiceTest.heard.push(words) }, reply)
   await followCard.getByRole('button', { name: 'Speak answer', exact: true }).click()
   await valueIs(followCard.getByLabel('Your answer'), reply)
@@ -193,7 +203,7 @@ try {
   await hasSpoken('Kavitha Raman answered your follow-up question. You asked:')
   await hasSpoken(reply)
   await answered.getByRole('button', { name: `Ask a follow-up about: ${followUp}` }).waitFor()
-  console.log('PASS · the student asks a follow-up by voice in the same conversation, the teacher sees it in context and speaks the answer, and the student hears it')
+  console.log('PASS · the student asks a follow-up by voice in the same conversation, the teacher hears it with Listen, sees it in context and speaks the answer, and the student hears it')
 
   await teacher.setViewportSize({ width: 390, height: 844 })
   await teacher.reload()
