@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock3, Eye, LoaderCircle, MessageCircleQuestion, Mic, RefreshCw, Send, Square, Users, Video, X } from 'lucide-react'
-import { clock, doubtGroupKey, gradeName, subjectName, type DoubtView, type Language } from '../core'
+import { clock, doubtGroupKey, earlierInConversation, gradeName, subjectName, textLanguage, type DoubtView, type Language } from '../core'
 import type { Teacher } from '../auth/accounts'
 import { answerDoubts, closeDoubts, doubtsChanged, listDoubts } from '../schoolApi'
 import { localMessage, problemText, useWords } from '../i18n'
@@ -239,6 +239,8 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
           const seen = group.doubts.filter((doubt) => doubt.seenAt).length
           const fieldId = 'qq-answer-' + first.id
           const heard = explanations(group.doubts)
+          // A follow-up comes with the questions and replies before it, so the teacher answers in context.
+          const before = first.followUpOf ? earlierInConversation(first, doubts) : []
           return (
             <article key={group.key} className={'qq-card' + (open ? '' : ' qq-settled')} aria-labelledby={'qq-q-' + first.id}>
               <div className="qq-meta">
@@ -247,13 +249,36 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                 {first.atMs !== undefined && <span><Clock3 size={13} />{t(`at ${clock(first.atMs)}${first.lessonKind === 'video' ? ' in the video' : ' in the lesson'}`,
                   `${first.lessonKind === 'video' ? 'வீடியோவில்' : 'பாடத்தில்'} ${clock(first.atMs)}-இல்`)}</span>}
               </div>
+              {before.length > 0 && (
+                <div className="qq-thread">
+                  <span className="qq-label">{t('Earlier in this conversation', 'இந்த உரையாடலில் முன்பு')}</span>
+                  <ol>
+                    {before.map((item) => (
+                      <li key={item.id}>
+                        <p lang={item.language}>“{item.question}”</p>
+                        {item.status === 'answered' ? (
+                          <p className="qq-thread-reply">
+                            <strong>{item.confirmed
+                              ? (item.teacherId === account.id ? t("You confirmed KuralVizhi's explanation:", 'குரல்விழியின் விளக்கத்தை நீங்கள் உறுதிசெய்தீர்கள்:')
+                                : t(`${item.teacherName ?? 'Another teacher'} confirmed KuralVizhi's explanation:`, `${item.teacherNameTa ?? 'வேறொரு ஆசிரியர்'} குரல்விழியின் விளக்கத்தை உறுதிசெய்தார்:`))
+                              : item.teacherId === account.id ? t('You replied:', 'நீங்கள் சொன்ன பதில்:')
+                                : t(`${item.teacherName ?? 'Another teacher'} replied:`, `${item.teacherNameTa ?? 'வேறொரு ஆசிரியர்'} சொன்ன பதில்:`)}</strong>{' '}
+                            <span lang={textLanguage(item.answer ?? '')}>{item.answer}</span>
+                          </p>
+                        ) : <p className="qq-thread-reply">{t('Closed without an answer', 'பதில் இல்லாமல் மூடப்பட்டது')}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
               <h2 id={'qq-q-' + first.id} lang={first.language}>“{first.question}”</h2>
               <p className="qq-who">
                 <Users size={14} />
                 {group.doubts.length > 1 ? t(`${group.doubts.length} students asked: `, `${group.doubts.length} மாணவர்கள் கேட்டனர்: `) : t('Asked by ', 'கேட்டவர்: ')}{askedBy(group.doubts, tamil)}
                 {' · '}{ago(group.latestAt, tamil)}
                 {first.reason === 'unanswered' && <span className="qq-tag">{t('The lesson had no answer', 'பாடத்தில் பதில் இல்லை')}</span>}
-                {first.reason === 'student' && <span className="qq-tag">{t('Sent by the student', 'மாணவர் அனுப்பியது')}</span>}
+                {first.followUpOf ? <span className="qq-tag qq-tag-follow">{t('Follow-up question', 'தொடர் கேள்வி')}</span>
+                  : first.reason === 'student' && <span className="qq-tag">{t('Sent by the student', 'மாணவர் அனுப்பியது')}</span>}
                 {heard.length > 0 && <span className="qq-tag qq-tag-ai">{t('KuralVizhi explained it', 'குரல்விழி விளக்கியது')}</span>}
               </p>
 

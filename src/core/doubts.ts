@@ -35,6 +35,8 @@ export interface Doubt {
   answeredAt?: string
   /** When the student first saw the answer. */
   seenAt?: string
+  /** The earlier question in the same conversation, which a teacher had replied to before the student asked this one. */
+  followUpOf?: string
 }
 
 /** A question with the names its reader needs. */
@@ -56,10 +58,42 @@ export interface NewDoubt {
   reason: Doubt['reason']
   /** KuralVizhi's explanation, so the teacher can check it. */
   aiAnswer?: string
+  /** The question this one follows up, in the same conversation with the teacher. */
+  followUpOf?: string
 }
 
-/** Questions with the same words about the same lesson are answered together. */
-export const doubtGroupKey = (doubt: Pick<Doubt, 'lessonId' | 'question'>) => doubt.lessonId + ' ' + normalize(doubt.question)
+/**
+ * Questions with the same words about the same lesson are answered together. A follow-up belongs to its own
+ * conversation, so it is never answered together with another student's question.
+ */
+export const doubtGroupKey = (doubt: Pick<Doubt, 'lessonId' | 'question' | 'followUpOf'>) =>
+  (doubt.followUpOf ? 'follow-up ' + doubt.followUpOf : doubt.lessonId) + ' ' + normalize(doubt.question)
+
+type Linked = Pick<Doubt, 'id' | 'askedAt' | 'followUpOf'>
+
+/** Each conversation with the teachers, oldest first: a question, then each follow-up the student asked after a reply. */
+export function conversations<T extends Linked>(doubts: T[]): T[][] {
+  const known = new Set(doubts.map((doubt) => doubt.id))
+  const next = new Map<string, T>()
+  for (const doubt of [...doubts].sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {
+    if (doubt.followUpOf && known.has(doubt.followUpOf) && !next.has(doubt.followUpOf)) next.set(doubt.followUpOf, doubt)
+  }
+  const following = new Set([...next.values()].map((doubt) => doubt.id))
+  return doubts.filter((doubt) => !following.has(doubt.id)).map((first) => {
+    const thread = [first]
+    for (let item = next.get(first.id); item && !thread.includes(item); item = next.get(item.id)) thread.push(item)
+    return thread
+  })
+}
+
+/** The questions before this one in its conversation, oldest first. */
+export function earlierInConversation<T extends Linked>(doubt: T, all: T[]): T[] {
+  const byId = new Map(all.map((item) => [item.id, item]))
+  const earlier: T[] = []
+  for (let parent = doubt.followUpOf ? byId.get(doubt.followUpOf) : undefined; parent && parent !== doubt && !earlier.includes(parent);
+    parent = parent.followUpOf ? byId.get(parent.followUpOf) : undefined) earlier.unshift(parent)
+  return earlier
+}
 
 /** An unanswered question goes to the teacher when it has at least two words, so a stray sound is not sent. */
 export function worthSending(question: string): boolean {

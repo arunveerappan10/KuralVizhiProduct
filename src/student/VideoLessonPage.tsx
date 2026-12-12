@@ -460,7 +460,8 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
 
         <div className="vl-main">
           {doubts?.enabled && <MyQuestions doubts={doubts.doubts} language={language} lessonId={lesson.id} speakingId={reader.speakingId}
-            onListen={voice.canSpeak ? reader.listen : undefined} onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)} />}
+            onListen={voice.canSpeak ? reader.listen : undefined} onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)}
+            onFollowUp={doubts.send} voice={voice} pauseConversation={() => { if (conversation.isActive()) conversation.stop() }} />}
           {notes && <section className="vl-card"><h2><BookOpenText size={18} />{t('What this class is about', 'இந்த வகுப்பு எதைப் பற்றியது')}</h2><p>{tamil ? notes.summaryTa : notes.summary}</p></section>}
           {gaps.length > 0 && (
             <section className="vl-card vl-gaps" aria-labelledby="vl-gaps-title">

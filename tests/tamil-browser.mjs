@@ -193,6 +193,20 @@ try {
   await card.getByRole('button', { name: 'பதிலை அனுப்பு', exact: true }).click()
   await kavitha.getByRole('status').filter({ hasText: 'பதில் அனுப்பப்பட்டது.' }).waitFor()
   await check(kavitha, 'student questions, after answering')
+  // Nila asks a follow-up in the same conversation, and Kavitha sees the conversation so far in Tamil and answers it.
+  const doubtsUrl = new URL('/api/doubts', base).href
+  const sky = (await (await page.request.get(doubtsUrl)).json()).find((doubt) => doubt.question === 'வானம் ஏன் நீல நிறமாக உள்ளது?' && doubt.status === 'answered')
+  assert.ok(sky, 'Kavitha answered Nila’s question')
+  assert.equal((await page.request.post(doubtsUrl, {
+    data: { lessonId: sky.lessonId, question: 'சூரிய ஒளி ஏன் சிதறுகிறது?', language: 'ta', reason: 'student', followUpOf: sky.id }, headers: { origin: base.origin },
+  })).status(), 201)
+  await kavitha.reload()
+  const followUp = kavitha.locator('.qq-card').filter({ hasText: 'சூரிய ஒளி ஏன் சிதறுகிறது?' })
+  await followUp.getByText('இந்த உரையாடலில் முன்பு', { exact: true }).waitFor()
+  await check(kavitha, 'student questions, a follow-up')
+  await followUp.getByLabel('உங்கள் பதில்', { exact: true }).fill('நீல ஒளி காற்றின் சிறு துகள்களில் அதிகம் சிதறுகிறது.')
+  await followUp.getByRole('button', { name: 'பதிலை அனுப்பு', exact: true }).click()
+  await kavitha.getByRole('status').filter({ hasText: 'பதில் அனுப்பப்பட்டது.' }).waitFor()
   // Where her classes got lost: a lesson's busiest part, another part, the table of every part, and a column pointed at.
   await kavitha.goto(url('insights'))
   await kavitha.getByRole('heading', { name: 'உங்கள் வகுப்பு எங்கே தடுமாறியது', exact: true }).waitFor()
@@ -204,6 +218,11 @@ try {
   await kavitha.getByRole('region', { name: 'உங்கள் வகுப்புச் சுருக்கம்' }).getByText('இந்தப் பகுதியை மீண்டும் கற்பியுங்கள்.', { exact: false }).waitFor()
   await settle(kavitha, 300)
   await check(kavitha, 'class insights, the class briefing')
+  // Asking about the class: the answer is Tamil, apart from a student's question marked as English.
+  await kavitha.getByRole('group', { name: 'கேட்டுப் பார்க்க வேண்டியவை' }).getByRole('button', { name: 'என் வகுப்பு எங்கே தடுமாறியது?', exact: true }).click()
+  await kavitha.locator('.cv-reply').getByText('இந்தப் பகுதியை மீண்டும் கற்பியுங்கள்.', { exact: false }).waitFor()
+  await settle(kavitha, 300)
+  await check(kavitha, 'class insights, asking about the class')
   await linear.locator('.qm-column').first().click()
   await linear.getByText('எல்லாப் பகுதிகளையும் அட்டவணையாகக் காட்டு', { exact: true }).click()
   await linear.locator('.qm-table tbody tr').first().waitFor()
@@ -228,6 +247,14 @@ try {
   await page.locator('.mq-panel').getByText('பருப்பொருளின் நிலைகள்').first().waitFor()
   await page.locator('.mq-panel').getByText('பின்னங்களைக் கூட்டுதல்').first().waitFor()
   await check(page, 'my lessons, with answers')
+  // The conversation shows her follow-up and its answer, and the box for another follow-up is in Tamil too.
+  const sky2 = page.locator('.mq-item').filter({ hasText: 'சூரிய ஒளி ஏன் சிதறுகிறது?' })
+  await sky2.getByText('உங்கள் தொடர் கேள்வி', { exact: true }).waitFor()
+  await sky2.getByRole('button', { name: 'இதைப் பற்றித் தொடர் கேள்வி கேளுங்கள்: சூரிய ஒளி ஏன் சிதறுகிறது?', exact: true }).click()
+  await sky2.getByLabel('உங்கள் தொடர் கேள்வி', { exact: true }).waitFor()
+  await settle(page, 500)
+  await check(page, 'my lessons, a follow-up question')
+  await sky2.getByRole('button', { name: 'ரத்துசெய்', exact: true }).click()
   for (const route of ['student/demo-linear', 'upload', 'school']) {
     await page.goto(url(route))
     await settle(page, 1200)

@@ -134,6 +134,61 @@ try {
     console.log('PASS · the teacher hears a class briefing: the week’s time saved, the questions waiting and the part to re-teach')
   }
 
+  // The teacher asks about the class out loud or by typing, and hears the answer.
+  {
+    const { context: asking, page: insights } = await open('teacher-kavitha')
+    await asking.addInitScript(() => {
+      const test = window.voiceTest = { heard: [], spoken: [] }
+      class Recognizer {
+        start() {
+          const words = test.heard.shift()
+          setTimeout(() => {
+            if (words) this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: words }], { isFinal: true })] })
+            this.onend?.()
+          }, 30)
+        }
+        stop() {}
+        abort() {}
+      }
+      Object.defineProperty(window, 'SpeechRecognition', { value: Recognizer, configurable: true })
+      window.speechSynthesis.getVoices = () => []
+      window.speechSynthesis.speak = utterance => {
+        test.spoken.push(utterance.text)
+        setTimeout(() => utterance.onend?.(), 10)
+      }
+      window.speechSynthesis.cancel = () => {}
+    })
+    await insights.goto(url('insights'))
+    const panel = insights.getByRole('region', { name: 'Ask about your class' })
+    const reply = panel.locator('.cv-reply')
+    const asked = panel.locator('.cv-asked')
+    const spoken = () => insights.evaluate(() => window.voiceTest.spoken.join(' '))
+    await insights.evaluate(() => { window.voiceTest.heard.push('Where did my class get lost?') })
+    await panel.getByRole('button', { name: 'Ask by voice', exact: true }).click()
+    await insights.waitForFunction(() => window.voiceTest.spoken.join(' ').includes('Re-teach this part.'))
+    assert.equal(await asked.innerText(), 'You asked: “Where did my class get lost?”')
+    assert.match(await reply.innerText(), /your students got lost most at “.+” in “.+”: \d+ questions? from \d+ students?\. Re-teach this part\./)
+    assert.ok(!/[“”]/u.test(await spoken()), 'Quotation marks are shown but not spoken')
+    await panel.getByRole('button', { name: /^Open “.+”$/ }).waitFor()
+
+    // Typed: the questions waiting for this teacher, with each student's words.
+    await panel.getByRole('textbox', { name: 'Your question about your class' }).fill('Read the waiting questions')
+    await panel.getByRole('button', { name: 'Ask', exact: true }).click()
+    await reply.getByText(/\d+ questions? (?:is|are) waiting for your answer\.|No questions are waiting for your answer\./).first().waitFor()
+    // An example: one of the teacher's classes.
+    await panel.getByRole('group', { name: 'Questions to try' }).getByRole('button', { name: /^How is Class \d+ doing\?$/ }).click()
+    await reply.getByText(/^Class \d+ has \d+ students?\./).waitFor()
+    await insights.setViewportSize({ width: 390, height: 844 })
+    assert.ok(await fitsScreen(insights), 'The voice panel fits a phone screen')
+    await insights.setViewportSize({ width: 1280, height: 900 })
+    // "Open student questions" goes to the page where the teacher answers them.
+    await panel.getByRole('textbox', { name: 'Your question about your class' }).fill('Open student questions')
+    await panel.getByRole('button', { name: 'Ask', exact: true }).click()
+    await insights.getByRole('heading', { name: 'Student questions', exact: true }).waitFor()
+    await asking.close()
+    console.log('PASS · the teacher asks about the class by voice or by typing and hears the answer: where it got lost, the questions waiting, a class, and the questions page')
+  }
+
   // The principal sees the school's time saved, the lesson part with the most questions, and the map in a lesson's panel.
   const { context: office, page: dashboard } = await open('admin-revathi')
   await dashboard.goto(url('school'))

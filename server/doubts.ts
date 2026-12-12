@@ -93,6 +93,7 @@ const askSchema = z.object({
   atMs: z.number().int().min(0).max(24 * 60 * 60 * 1000).optional(),
   reason: z.enum(['unanswered', 'student']),
   aiAnswer: z.string().max(8000).transform((value) => value.trim()).pipe(z.string().max(4000, 'The explanation is too long.')).optional(),
+  followUpOf: identifier.optional(),
 }).strict()
 const ids = z.array(z.string().max(64)).min(1).max(100)
 const answerSchema = z.object({
@@ -165,6 +166,14 @@ export function doubtRoutes(stores: { doubts: DoubtStore; people: PeopleStore; l
       // Asking the same question again does not send it twice.
       const same = waiting.find((item) => doubtGroupKey(item) === key)
       if (same) return { doubts: all, result: { doubt: same, created: false } }
+      if (body.followUpOf) {
+        // A follow-up continues the student's own conversation about this lesson, after a reply to its latest question.
+        const earlier = all.find((item) => item.id === body.followUpOf && item.studentId === account.id)
+        if (!earlier || earlier.lessonId !== lesson.id) throw new RequestError(404, 'This question could not be found.')
+        if (earlier.status === 'open') throw new RequestError(409, 'Wait for your teacher to reply before asking a follow-up.')
+        if (all.some((item) => item.followUpOf === earlier.id))
+          throw new RequestError(409, 'This conversation already has a newer question. Reload your questions.')
+      }
       if (waiting.length >= waitingLimit)
         throw new RequestError(429, `You have ${waitingLimit} questions waiting for your teachers. Wait for some answers before sending more.`)
       const item: Doubt = {
@@ -172,6 +181,7 @@ export function doubtRoutes(stores: { doubts: DoubtStore; people: PeopleStore; l
         lessonId: lesson.id, lessonKind: lesson.kind, lessonTitle: lesson.title, subjectId, grade,
         question: body.question, language: body.language, ...(body.atMs !== undefined ? { atMs: body.atMs } : {}),
         reason: body.reason, ...(body.aiAnswer ? { aiAnswer: body.aiAnswer } : {}), askedAt: new Date().toISOString(), status: 'open',
+        ...(body.followUpOf ? { followUpOf: body.followUpOf } : {}),
       }
       return { doubts: [...all, item], result: { doubt: item, created: true } }
     })

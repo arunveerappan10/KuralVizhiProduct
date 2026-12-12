@@ -619,7 +619,8 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
             </div>
           </section>
           {doubts.enabled && <MyQuestions doubts={doubts.doubts} language={language} lessonId={lesson.id} speakingId={reader.speakingId}
-            onListen={voice.canSpeak ? reader.listen : undefined} onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)} />}
+            onListen={voice.canSpeak ? reader.listen : undefined} onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)}
+            onFollowUp={doubts.send} voice={voice} pauseConversation={() => { if (conversation.isActive()) conversation.stop() }} />}
           {voice.voiceMessage && <p className="sw-feedback" role="status">{voice.voiceMessage}</p>}
         </div>
       </div>

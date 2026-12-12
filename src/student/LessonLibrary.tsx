@@ -232,7 +232,8 @@ export default function LessonLibrary({ account, lessons, videos = [], doubts, l
       {doubts?.enabled && (
         <div className="sw-my-questions">
           <MyQuestions doubts={doubts.doubts} language={language} speakingId={reader.speakingId} onListen={voice.canSpeak ? reader.listen : undefined}
-            onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)} onOpenLesson={onSelectLesson} />
+            onStop={reader.stop} onWithdraw={doubts.withdraw} onSeen={(ids) => void doubts.markSeen(ids)} onOpenLesson={onSelectLesson}
+            onFollowUp={doubts.send} voice={voice} pauseConversation={() => { if (conversation.isActive()) conversation.stop() }} />
         </div>
       )}
       {(grades.length > 1 || available.length > 0) && (

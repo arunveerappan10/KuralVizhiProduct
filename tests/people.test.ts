@@ -10,7 +10,7 @@ import { createApp } from '../server/app'
 import type { IssuedPin } from '../server/people'
 import { SignInLimits, guessablePin, lockMs, newPin } from '../server/pins'
 import { demoPin, type Account, type Student, type Teacher } from '../src/auth/accounts'
-import { doubtGroupKey, textLanguage, worthSending, type DoubtView, type Lesson, type SchoolReport } from '../src/core'
+import { conversations, doubtGroupKey, earlierInConversation, textLanguage, worthSending, type DoubtView, type Lesson, type SchoolReport } from '../src/core'
 import { demoSignIn } from './demo-sign-in'
 
 /** A server on a temporary data folder, and requests made with one account's session. */
@@ -447,6 +447,48 @@ test('questions a lesson cannot answer go to the teachers of that subject in the
   const restarted = await school(t, folder)
   const restored = await (await restarted.as('student-karthik')).doubts()
   assert.ok(restored.some((item) => item.id === mine.id && item.status === 'answered' && item.seenAt))
+})
+
+test('after a teacher replies, the student asks a follow-up in the same conversation, and the teacher answers it on its own', async (t) => {
+  const { as } = await school(t)
+  const karthik = await as('student-karthik')
+  const sneha = await as('student-sneha')
+  const kavitha = await as('teacher-kavitha')
+  const ask = (who: typeof karthik, question: string, extra: Record<string, unknown> = {}) =>
+    who.post('/doubts', { lessonId: 'demo-linear', question, language: 'en', reason: 'student', ...extra })
+
+  const first = await (await ask(karthik, 'Why do we subtract 7 first?')).json() as DoubtView
+  assert.equal((await ask(karthik, 'Can you explain it again?', { followUpOf: first.id })).status, 409, 'A follow-up waits for the teacher’s reply')
+  await kavitha.post('/doubts/answer', { ids: [first.id], answer: 'Subtracting 7 leaves 3x on its own.' })
+
+  const followUp = await ask(karthik, 'Why not divide by 3 first?', { followUpOf: first.id })
+  assert.equal(followUp.status, 201)
+  const second = await followUp.json() as DoubtView
+  assert.deepEqual([second.status, second.followUpOf, second.lessonId, second.teachers.map((teacher) => teacher.name)],
+    ['open', first.id, 'demo-linear', ['Kavitha Raman']])
+  const again = await ask(karthik, 'why not divide by 3 first', { followUpOf: first.id })
+  assert.equal(again.status, 200, 'The same follow-up is not sent twice')
+  assert.equal((await again.json() as DoubtView).id, second.id)
+  assert.equal((await ask(karthik, 'And what about 22?', { followUpOf: first.id })).status, 409, 'A follow-up continues the latest question')
+  assert.equal((await ask(sneha, 'Why not divide by 3 first?', { followUpOf: first.id })).status, 404, 'Only the student who asked can follow up')
+  assert.equal((await karthik.post('/doubts', { lessonId: 'demo-geometry', question: 'Why not divide?', language: 'en', reason: 'student', followUpOf: first.id })).status, 404,
+    'A follow-up is about the same lesson')
+
+  // A classmate's question with the same words is answered on its own, because the follow-up has its own conversation.
+  await ask(sneha, 'Why not divide by 3 first?')
+  const forKavitha = await kavitha.doubts()
+  assert.equal(new Set(forKavitha.filter((item) => item.status === 'open').map(doubtGroupKey)).size, 2)
+  assert.deepEqual(earlierInConversation(forKavitha.find((item) => item.id === second.id)!, forKavitha).map((item) => item.answer),
+    ['Subtracting 7 leaves 3x on its own.'], 'The teacher sees the earlier question and reply')
+  await kavitha.post('/doubts/answer', { ids: [second.id], answer: 'You can, but then you get fractions.' })
+
+  // A follow-up can be withdrawn while it waits, and the conversation goes on from the latest reply.
+  const third = await (await ask(karthik, 'Which way is faster?', { followUpOf: second.id })).json() as DoubtView
+  assert.equal((await karthik.call('/doubts/' + third.id, { method: 'DELETE' })).status, 204)
+  assert.equal((await ask(karthik, 'Is fractions harder?', { followUpOf: second.id })).status, 201)
+  const threads = conversations(await karthik.doubts())
+  assert.deepEqual(threads.map((thread) => thread.map((item) => item.question)),
+    [['Why do we subtract 7 first?', 'Why not divide by 3 first?', 'Is fractions harder?']])
 })
 
 test('only questions with a few words are sent without asking, and answers are read in their own language', () => {

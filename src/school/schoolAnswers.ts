@@ -116,41 +116,41 @@ export interface SchoolFacts {
   lost: LostFact[]
 }
 
-const percent = (value: number) => Math.round(value * 100) + '%'
+export const percent = (value: number) => Math.round(value * 100) + '%'
 /** "1 student", "3 students". */
-const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`
-const join = (...parts: string[]) => parts.filter(Boolean).join(' ')
+export const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`
+export const join = (...parts: string[]) => parts.filter(Boolean).join(' ')
 /** A count of questions in Tamil: "1 கேள்வி", "3 கேள்விகள்". */
-const questionsTa = (n: number) => (n === 1 ? '1 கேள்வி' : `${n} கேள்விகள்`)
+export const questionsTa = (n: number) => (n === 1 ? '1 கேள்வி' : `${n} கேள்விகள்`)
 
 /** "A", "A and B", "A, B and C", or the first few "and 3 more". */
-function andList(items: string[], limit = 6): string {
+export function andList(items: string[], limit = 6): string {
   const shown = items.length > limit ? [...items.slice(0, limit), `${items.length - limit} more`] : items
   return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
 }
 
 /** People's names in Tamil: "A, B, C", or the first few and how many more. */
-function tamilList(items: string[], limit = 6): string {
+export function tamilList(items: string[], limit = 6): string {
   return items.length > limit ? `${items.slice(0, limit).join(', ')}, மேலும் ${items.length - limit} பேர்` : items.join(', ')
 }
 
-const classEn = (grade: number) => `Class ${grade}`
-const classesEn = (grades: number[]) => (grades.length === 1 ? classEn(grades[0]) : `Classes ${andList(grades.map(String), 12)}`)
+export const classEn = (grade: number) => `Class ${grade}`
+export const classesEn = (grades: number[]) => (grades.length === 1 ? classEn(grades[0]) : `Classes ${andList(grades.map(String), 12)}`)
 
 type TamilCase = 'as is' | 'in' | 'to' | 'of'
 /** A class in a Tamil sentence: 9ஆம் வகுப்பு, and with "in" (வகுப்பில்), "to" (வகுப்புக்கு) and "of" (வகுப்பின்). */
-function classTa(grade: number, form: TamilCase = 'as is'): string {
+export function classTa(grade: number, form: TamilCase = 'as is'): string {
   return `${grade}ஆம் ${{ 'as is': 'வகுப்பு', in: 'வகுப்பில்', to: 'வகுப்புக்கு', of: 'வகுப்பின்' }[form]}`
 }
 
 /** Several classes in a Tamil sentence: "5, 9 ஆகிய வகுப்புகள்", or one class. */
-function classesTa(grades: number[], form: Exclude<TamilCase, 'of'> = 'as is'): string {
+export function classesTa(grades: number[], form: Exclude<TamilCase, 'of'> = 'as is'): string {
   if (grades.length === 1) return classTa(grades[0], form)
   return `${grades.join(', ')} ஆகிய ${{ 'as is': 'வகுப்புகள்', in: 'வகுப்புகளில்', to: 'வகுப்புகளுக்கு' }[form]}`
 }
 
 /** Study time, in words that read aloud well: "25 minutes", "1 hour 5 minutes". */
-function studyTime(ms: number, tamil: boolean): string {
+export function studyTime(ms: number, tamil: boolean): string {
   const minutes = Math.round(ms / 60000)
   if (minutes < 1) return tamil ? '1 நிமிடத்துக்கும் குறைவு' : 'under a minute'
   if (minutes < 60) return tamil ? `${minutes} நிமிடம்` : count(minutes, 'minute', 'minutes')

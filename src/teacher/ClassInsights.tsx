@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, ChartColumn, Eye, LoaderCircle, MessageCircleQuestion, RefreshCw, Square, Volume2 } from 'lucide-react'
-import { gradeName, subjectName, type Language, type SchoolReport } from '../core'
+import { gradeName, subjectName, type DoubtView, type Language, type SchoolReport } from '../core'
 import { subjectOf } from '../auth/access'
-import { teacherGrades, type Teacher } from '../auth/accounts'
+import { teacherGrades, type Account, type Teacher } from '../auth/accounts'
 import { partName, QuestionMapView, TimeSavedBand } from '../components/Insights'
-import { listDoubts, schoolReport } from '../schoolApi'
+import { listDoubts, listPeople, schoolReport } from '../schoolApi'
 import { problemText, useWords } from '../i18n'
 import { demoTitle } from '../student/tamilDemo'
 import { useLessonVoice, type SpeechPart } from '../student/useLessonVoice'
 import { classBriefing } from './classBriefing'
+import ClassVoice from './ClassVoice'
 import '../components/insights.css'
 
 /**
@@ -25,10 +26,15 @@ export default function ClassInsights({ account, onOpenLesson, onOpenQuestions }
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const voice = useLessonVoice(language)
-  // Students' questions waiting for the teacher, and the spoken briefing with the language it was made in.
-  const [waiting, setWaiting] = useState<number>()
+  // The students' questions for the teacher, the school list for the voice panel, and the spoken briefing with the
+  // language it was made in.
+  const [doubts, setDoubts] = useState<DoubtView[] | null>(null)
+  const [people, setPeople] = useState<Account[] | null>(null)
   const [briefing, setBriefing] = useState<{ language: Language; parts: SpeechPart[] } | null>(null)
+  const [briefingOn, setBriefingOn] = useState(false)
   const speaking = voice.voiceState === 'speaking'
+  // Without the questions, the briefing leaves out how many are waiting.
+  const waiting = doubts ? doubts.filter((doubt) => doubt.status === 'open').length : undefined
 
   function load() {
     setLoading(true)
@@ -37,10 +43,14 @@ export default function ClassInsights({ account, onOpenLesson, onOpenQuestions }
       .then(setReport)
       .catch((problem) => setError(problemText(problem, t('The class report could not be loaded.', 'வகுப்பு அறிக்கையை ஏற்ற முடியவில்லை.'), tamil)))
       .finally(() => setLoading(false))
-    // Without the questions, the briefing leaves out how many are waiting.
-    listDoubts().then((doubts) => setWaiting(doubts.filter((doubt) => doubt.status === 'open').length), () => setWaiting(undefined))
+    listDoubts().then(setDoubts, () => setDoubts(null))
+    // Without the school list, the voice panel cannot name the students, so it stays hidden.
+    listPeople().then(setPeople, () => setPeople(null))
   }
   useEffect(load, [])
+  useEffect(() => {
+    if (!speaking) setBriefingOn(false)
+  }, [speaking])
 
   if (!report) {
     return error
@@ -75,6 +85,7 @@ export default function ClassInsights({ account, onOpenLesson, onOpenQuestions }
       }),
     }, tamil)
     setBriefing({ language, parts })
+    setBriefingOn(true)
     // Speech is split at each full stop or question mark, so a closing quotation mark would be spoken on its own.
     voice.speak(parts.map((part) => ({ ...part, text: part.text.replace(/[“”]/gu, '') })))
   }
@@ -90,7 +101,7 @@ export default function ClassInsights({ account, onOpenLesson, onOpenQuestions }
             'மாணவர்கள் குரல்விழியிடம் கேட்கும் ஒவ்வொரு கேள்வியும், அவர்கள் கேட்ட பாடப் பகுதியில் குறிக்கப்படுகிறது. மிக உயரமான பட்டை, மீண்டும் கற்பிக்க வேண்டிய பகுதியைக் காட்டுகிறது.')}</p>
         </div>
         <div className="ci-actions">
-          {speaking
+          {speaking && briefingOn
             ? <button type="button" className="ci-button ci-primary" onClick={voice.stopVoice}><Square size={14} />{t('Stop the briefing', 'சுருக்கத்தை நிறுத்து')}</button>
             : <button type="button" className="ci-button ci-primary" onClick={hearBriefing}><Volume2 size={15} />
               {voice.canSpeak ? t('Hear my class briefing', 'என் வகுப்புச் சுருக்கத்தைக் கேள்') : t('Show my class briefing', 'என் வகுப்புச் சுருக்கத்தைக் காட்டு')}</button>}
@@ -106,6 +117,10 @@ export default function ClassInsights({ account, onOpenLesson, onOpenQuestions }
           </section>
         )}
       </div>
+      {people && (
+        <ClassVoice key={language} account={account} report={report} people={people} doubts={doubts ?? []} voice={voice}
+          onBriefing={hearBriefing} onSpeak={() => setBriefingOn(false)} onOpenLesson={onOpenLesson} onOpenQuestions={onOpenQuestions} />
+      )}
       {error && <p className="ci-error" role="alert"><AlertTriangle size={16} />{error}</p>}
 
       {report.saved && <TimeSavedBand saved={report.saved} audience="teacher" />}

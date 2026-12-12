@@ -64,6 +64,8 @@ const tamilMessages: Record<string, string> = {
   'Some of these questions could not be found.': 'இவற்றில் சில கேள்விகள் கிடைக்கவில்லை.',
   'This question could not be found.': 'இந்தக் கேள்வி கிடைக்கவில்லை.',
   'Your teacher has already replied to this question.': 'உங்கள் ஆசிரியர் இந்தக் கேள்விக்கு ஏற்கெனவே பதில் அளித்துவிட்டார்.',
+  'Wait for your teacher to reply before asking a follow-up.': 'தொடர் கேள்வி கேட்கும் முன், உங்கள் ஆசிரியரின் பதிலுக்காகக் காத்திருங்கள்.',
+  'This conversation already has a newer question. Reload your questions.': 'இந்த உரையாடலில் ஏற்கெனவே புதிய கேள்வி உள்ளது. உங்கள் கேள்விகளை மீண்டும் ஏற்றுங்கள்.',
   'Write an answer.': 'பதிலை எழுதுங்கள்.',
   'Answers can be up to 4000 characters.': 'பதில் 4000 எழுத்துகள் வரை இருக்கலாம்.',
   // The browser: uploads, the camera, the microphone and saving lessons.

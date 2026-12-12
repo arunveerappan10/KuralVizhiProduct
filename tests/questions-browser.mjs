@@ -21,7 +21,8 @@ async function open(accountId, { voice = false, viewport = { width: 1360, height
   const context = await browser.newContext({ viewport })
   await signIn(context, accountId)
   if (voice) {
-    // Scripted recognition and synthesis drive the real conversation without a microphone.
+    // Scripted recognition and synthesis drive the real conversation without a microphone. Each phrase is a final result,
+    // as both the student's listening and the teacher's dictation expect.
     await context.addInitScript(() => {
       const test = window.voiceTest = { heard: [], spoken: [] }
       class Recognizer {
@@ -29,10 +30,11 @@ async function open(accountId, { voice = false, viewport = { width: 1360, height
           if (!test.heard.length) return
           const words = test.heard.shift()
           setTimeout(() => {
-            if (words) this.onresult?.({ results: [[{ transcript: words }]] })
+            if (words) this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: words }], { isFinal: true })] })
             this.onend?.()
           }, 30)
         }
+        stop() {}
         abort() {}
       }
       Object.defineProperty(window, 'SpeechRecognition', { value: Recognizer, configurable: true })
@@ -68,7 +70,7 @@ try {
   await lessonPanel.locator('.mq-item').filter({ hasText: question }).getByText('Waiting for Kavitha Raman').waitFor()
   console.log('PASS · a question the lesson cannot answer goes to the mathematics teacher of the student’s class')
 
-  const { context: teacherContext, page: teacher } = await open('teacher-kavitha')
+  const { context: teacherContext, page: teacher } = await open('teacher-kavitha', { voice: true })
   await teacher.goto(url('upload'))
   await teacher.getByText(/student questions? (?:is|are) waiting for your answer\./).waitFor()
   await teacher.getByRole('link', { name: /^Student questions\s*,\s*\d+ waiting$/ }).click()
@@ -146,6 +148,52 @@ try {
   await moved.getByRole('button', { name: 'Withdraw the question: Which number was moved?' }).click()
   await moved.waitFor({ state: 'detached' })
   console.log('PASS · by voice the student sends a question with “ask my teacher”, hears the answers with “my questions”, and can withdraw a question')
+
+  // After the answer, the student speaks a follow-up in the same conversation. The teacher sees the conversation so far
+  // and speaks the answer, and the student reads and hears it there.
+  const followUp = `Can I check it with x = 4 too ${tag}?`
+  const reply = `No. x = 4 gives 19, not 22, so 4 is not the answer. (${tag})`
+  const valueIs = async (field, text) => {
+    for (let attempt = 0; (await field.inputValue()) !== text; attempt++) {
+      assert.ok(attempt < 40, `The box shows the spoken words: ${text}`)
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+  }
+  await page.goto(url('library'))
+  const thread = page.getByRole('region', { name: 'Your questions to teachers' }).locator('.mq-item').filter({ hasText: question })
+  await say(followUp)
+  await thread.getByRole('button', { name: `Ask a follow-up about: ${question}` }).click()
+  await valueIs(thread.getByLabel('Your follow-up question'), followUp)
+  await thread.getByRole('button', { name: 'Send to Kavitha Raman', exact: true }).click()
+  await thread.getByText('Sent to Kavitha Raman. The answer will appear here.').waitFor()
+  await thread.getByText('Your follow-up', { exact: true }).waitFor()
+  await thread.getByText('Waiting for Kavitha Raman').waitFor()
+  assert.ok(await thread.getByText(answer).isVisible(), 'The earlier answer stays in the conversation')
+
+  await teacher.reload()
+  const followCard = teacher.locator('.qq-card').filter({ hasText: followUp })
+  await followCard.getByText('Follow-up question', { exact: true }).waitFor()
+  const earlier = followCard.locator('.qq-thread')
+  await earlier.getByText('Earlier in this conversation', { exact: true }).waitFor()
+  await earlier.getByText(question).waitFor()
+  await earlier.getByText('You replied:', { exact: true }).waitFor()
+  await earlier.getByText(answer).waitFor()
+  await teacher.evaluate(words => { window.voiceTest.heard.push(words) }, reply)
+  await followCard.getByRole('button', { name: 'Speak answer', exact: true }).click()
+  await valueIs(followCard.getByLabel('Your answer'), reply)
+  await followCard.getByRole('button', { name: 'Send answer', exact: true }).click()
+  await teacher.getByText('Answer sent. Karthik M can now read and hear it.').waitFor()
+
+  await page.reload()
+  const answered = page.getByRole('region', { name: 'Your questions to teachers' }).locator('.mq-item').filter({ hasText: followUp })
+  await answered.getByText(reply).waitFor()
+  await answered.getByText('New answer', { exact: true }).waitFor()
+  await page.evaluate(() => { window.voiceTest.spoken.length = 0 })
+  await answered.getByRole('button', { name: `Listen to the answer to: ${followUp}` }).click()
+  await hasSpoken('Kavitha Raman answered your follow-up question. You asked:')
+  await hasSpoken(reply)
+  await answered.getByRole('button', { name: `Ask a follow-up about: ${followUp}` }).waitFor()
+  console.log('PASS · the student asks a follow-up by voice in the same conversation, the teacher sees it in context and speaks the answer, and the student hears it')
 
   await teacher.setViewportSize({ width: 390, height: 844 })
   await teacher.reload()

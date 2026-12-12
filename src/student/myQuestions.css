@@ -46,5 +46,25 @@
 .mq-ask { display: inline-flex; align-items: center; gap: 6px; margin-top: .6rem; border: 1px solid var(--line, #dce2da); border-radius: 8px; background: #fff; color: var(--ink, #192e2b); padding: 6px 11px; font: inherit; font-size: .82rem; font-weight: 650; cursor: pointer; }
 .mq-ask:hover { border-color: var(--teal, #126c54); }
 .mq-ask:disabled { opacity: .5; cursor: default; }
+/* A conversation: the question, the teacher's reply, and each follow-up after it. */
+.mq-turn { display: grid; gap: .4rem; min-width: 0; }
+.mq-turn + .mq-turn { padding-top: .5rem; border-top: 1px dashed var(--mq-line); }
+.mq-turn-label { color: var(--mq-muted); font-size: .74rem; font-weight: 700; }
+.mq-turn-note { margin: 0; color: var(--mq-muted); font-size: .8rem; }
+/* A follow-up, spoken or typed. */
+.mq-follow { display: grid; gap: .45rem; padding: .65rem .7rem; border: 1px solid color-mix(in srgb, var(--mq-teal) 35%, var(--mq-line)); border-radius: 10px;
+  background: color-mix(in srgb, var(--mq-teal) 4%, var(--mq-paper)); min-width: 0; }
+.mq-follow label { font-size: .8rem; font-weight: 700; }
+.mq-follow textarea { width: 100%; min-width: 0; resize: vertical; border: 1px solid var(--mq-line); border-radius: 8px; padding: .5rem .6rem;
+  font: inherit; font-size: .92rem; line-height: 1.45; color: var(--mq-ink); background: var(--mq-paper); }
+.mq-follow textarea:focus-visible { outline: 3px solid #af6814; outline-offset: 2px; }
+.mq-button:disabled { opacity: .55; cursor: default; }
+.mq-send { border-color: var(--mq-teal); background: var(--mq-teal); color: #fff; }
+.mq-live { border-color: #b3261e; background: #fdf0ef; color: #8f2d27; }
+.mq-dot { width: 9px; height: 9px; border-radius: 50%; background: #c62828; animation: mq-pulse 1.1s ease-in-out infinite; }
+@keyframes mq-pulse { 50% { opacity: .35; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .mq-dot { animation: none; } }
+.mq-note { margin: 0; padding: .45rem .65rem; border-radius: 9px; background: color-mix(in srgb, var(--mq-teal) 9%, var(--mq-paper)); font-size: .84rem; line-height: 1.5; }
+.mq-note-problem { background: #fbeae6; color: #8f3214; }
 html[data-contrast="high"] .mq-panel { --mq-muted: #2d3a35; --mq-line: #6f7d76; }
 .mq-answer.mq-ai { background: #eef4f9; }
