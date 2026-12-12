@@ -20,6 +20,8 @@ import { ConfirmClassPins, ImportPeople, PinSheet } from './BulkAdd'
 import { schoolName, useSite } from '../site'
 import { day, percent, sum, mean, plural, classList, classesFor, gradeOf, className, duration, ago, latest, Avatar, Progress } from './dashboardParts'
 import { PersonForm, ConfirmRemove, PinSlip, ConfirmPin, PinState } from './PersonDialogs'
+import SchoolVoice from './SchoolVoice'
+import type { DashboardTarget } from './schoolAnswers'
 import './school.css'
 
 type Tab = 'classes' | 'teachers' | 'students' | 'lessons'
@@ -270,6 +272,29 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
     load()
   }
 
+  /** What the principal asked to see by voice or typing: a person's or lesson's details, or a tab, class or standard. */
+  function showFromVoice(target: DashboardTarget) {
+    if (target.kind === 'teacher') setTeacherOpen(target.id)
+    else if (target.kind === 'student') setStudentOpen(target.id)
+    else if (target.kind === 'lesson') setLessonOpen(target.id)
+    else {
+      if (target.kind === 'class') showClass(target.classId)
+      else if (target.kind === 'grade') showGrade(target.grade)
+      else {
+        setTab(target.tab)
+        setSearch('')
+        if (target.tab === 'students') setClassFilter('all')
+        if (target.tab === 'lessons') {
+          setGradeFilter('all')
+          setSubjectFilter('all')
+        }
+      }
+      // The tabs are below the panel, so bring them into view.
+      const motion = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+      requestAnimationFrame(() => document.querySelector('.sd-tabs')?.scrollIntoView({ block: 'start', behavior: motion }))
+    }
+  }
+
   return (
     <section className="sd-page" aria-labelledby="sd-title">
       <header className="sd-head">
@@ -301,6 +326,10 @@ export default function SchoolDashboard({ account, onOpenLesson }: { account: Pr
           <button type="button" className="sd-icon" aria-label={t('Dismiss', 'மூடு')} onClick={() => setNotice('')}><X size={16} /></button>
         </p>
       )}
+
+      {/* A new language starts the panel afresh, since its last answer was in the other language. */}
+      <SchoolVoice key={tamil ? 'ta' : 'en'} figures={view} classes={classes} teachers={teachers} students={studentList} doubts={doubts}
+        maps={report?.maps ?? []} saved={report?.saved} principal={firstName} school={schoolName(site, tamil)} onShow={showFromVoice} />
 
       <div className="sd-tiles">
         <div className="sd-tile"><Users size={18} /><strong>{studentList.length}</strong><span>{t('Students', 'மாணவர்கள்')}</span><small>{t(`${view.active} active in the last 7 days`, `கடந்த 7 நாட்களில் ${view.active} பேர் பயன்படுத்தினர்`)}</small></div>

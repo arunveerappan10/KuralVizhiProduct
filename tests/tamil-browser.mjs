@@ -244,6 +244,11 @@ try {
   await principal.getByRole('heading', { name: 'பள்ளிப் பார்வைப் பலகை', exact: true }).waitFor()
   await settle(principal)
   await check(principal, 'dashboard')
+  // A question to the voice panel is answered in Tamil.
+  await principal.getByRole('group', { name: 'எடுத்துக்காட்டுக் கேள்விகள்' }).getByRole('button', { name: 'எதைக் கவனிக்க வேண்டும்?', exact: true }).click()
+  await principal.locator('.sv-reply').filter({ hasText: 'கவனிக்க வேண்டியவை' }).waitFor()
+  await settle(principal, 300)
+  await check(principal, 'the voice panel’s answer')
   for (const [tab, where] of [['ஆசிரியர்கள்', 'teachers'], ['மாணவர்கள்', 'students'], ['பாடங்கள்', 'lessons']]) {
     await principal.getByRole('tab', { name: new RegExp('^' + tab) }).click()
     await settle(principal, 300)
