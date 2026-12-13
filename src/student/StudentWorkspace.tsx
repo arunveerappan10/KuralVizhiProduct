@@ -7,6 +7,7 @@ import {
 import { askLesson, listLessons } from '../api'
 import { listVideos } from '../videoApi'
 import VideoLessonPage from './VideoLessonPage'
+import { teacherLabels } from './teacherLabels'
 import Board from '../components/Board'
 import type { Account } from '../auth/accounts'
 import {
@@ -228,10 +229,12 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
     tutorHistory.current = [...tutorHistory.current, { role: 'student' as const, text }, { role: 'tutor' as const, text: answer.speech }].slice(-12)
     setReply((current) => (current?.text === text ? { text, evidence: null, tutor: answer } : current))
     if (answer.momentMs !== null) showMoment(answer.momentMs)
-    if (toTeacher) void sendToTeacher(text, 'unanswered', answer.display || answer.speech, atMs)
+    // An answer the teacher already gave needs no checking, so the question is not sent again.
+    const tell = toTeacher && !answer.fromTeacher
+    if (tell) void sendToTeacher(text, 'unanswered', answer.display || answer.speech, atMs)
     if (conversation.isActive()) {
       conversation.say([{ text: answer.speech, language },
-        ...(toTeacher ? [phrase('I have also told your teacher, so they can check it.', 'உங்கள் ஆசிரியருக்கும் தெரிவித்துள்ளேன், அவர் சரிபார்ப்பார்.')] : [])])
+        ...(tell ? [phrase('I have also told your teacher, so they can check it.', 'உங்கள் ஆசிரியருக்கும் தெரிவித்துள்ளேன், அவர் சரிபார்ப்பார்.')] : [])])
     }
   }
 
@@ -596,7 +599,8 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
               {reply && <p className="sw-asked"><span>{tamil ? 'உங்கள் கேள்வி' : 'Your question'}</span>{reply.text}</p>}
               {thinking ? <p className="sw-tutor-thinking" role="status"><LoaderCircle size={17} />{tamil ? 'பாடத்தில் விளக்கம் இல்லை. குரல்விழி விளக்கத்தைத் தயாரிக்கிறது…' : 'The lesson has no saved explanation for this. KuralVizhi is preparing one…'}</p> :
                 tutorAnswer ? <div className="sw-tutor-answer">
-                  <span className={'vl-source vl-source-' + tutorAnswer.source}>{tutorSources[tutorAnswer.source][language]}</span>
+                  <span className={'vl-source vl-source-' + tutorAnswer.source}>
+                    {tutorAnswer.fromTeacher ? teacherLabels[tutorAnswer.fromTeacher][language] : tutorSources[tutorAnswer.source][language]}</span>
                   <p lang={language}>{tutorAnswer.display || tutorAnswer.speech}</p>
                   {tutorAnswer.momentMs !== null && <button type="button" className="sw-object" onClick={() => showMoment(tutorAnswer.momentMs!)}>
                     <Clock3 size={14} />{tamil ? 'அந்தத் தருணத்தின் பலகையைக் காட்டு' : 'Show the board at'} {formatTime(tutorAnswer.momentMs)}</button>}

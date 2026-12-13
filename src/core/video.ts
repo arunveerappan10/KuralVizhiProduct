@@ -117,6 +117,11 @@ export interface TutorReply {
   momentMs: number | null
   /** True when nothing in the class answers the question, so it goes to the student's teacher. */
   unanswered?: boolean
+  /**
+   * The student's teacher already answered an alike question about this lesson, or confirmed KuralVizhi's explanation
+   * of it, so this is that answer and the AI was not asked.
+   */
+  fromTeacher?: 'answered' | 'confirmed'
 }
 
 export const isVideoLessonId = (id: string) => /^v-[a-z0-9]{6,32}$/.test(id)
@@ -163,7 +168,7 @@ const stopWords = new Set(('a an the is are was were be to of in on at for and o
   'teacher sir miss explain tell me please say said').split(' '))
 
 /** Words that carry meaning, with spoken numbers as digits, so "seven" finds "7". */
-function words(text: string): string[] {
+export function meaningWords(text: string): string[] {
   return normalize(text).split(' ').filter((word) => word && !stopWords.has(word))
 }
 
@@ -183,9 +188,9 @@ function alike(a: string, b: string): boolean {
  * Returns a window of up to three consecutive lines, or null when nothing matches.
  */
 export function findInTranscript(lines: TranscriptLine[], question: string): { start: number; end: number; text: string } | null {
-  const wanted = [...new Set(words(question))]
+  const wanted = [...new Set(meaningWords(question))]
   if (!wanted.length || !lines.length) return null
-  const spoken = lines.map((line) => [...new Set(words(line.text))])
+  const spoken = lines.map((line) => [...new Set(meaningWords(line.text))])
   const found = (term: string, said: string[]) => said.some((word) => alike(term, word))
   const weight = new Map(wanted.map((term) => {
     const count = spoken.filter((said) => found(term, said)).length

@@ -6,6 +6,7 @@ import { signedIn, signedInAs } from '../session'
 import { RequestError } from '../store'
 import { whisperModel } from './transcribe'
 import { acceptedMediaTypes, type VideoStore } from './store'
+import { teacherReply, type DoubtStore } from '../doubts'
 
 const language = z.enum(['en', 'ta'])
 const text = (max: number) => z.string().max(max).transform((value) => value.trim())
@@ -38,8 +39,11 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   return result.data
 }
 
-/** Class-video routes under /api. Media files are served with range support so the player can seek. */
-export function videoRoutes(store: VideoStore) {
+/**
+ * Class-video routes under /api. Media files are served with range support so the player can seek. With the students'
+ * questions, a question a teacher has already answered gets that answer without asking the AI.
+ */
+export function videoRoutes(store: VideoStore, doubts?: DoubtStore) {
   const router = express.Router()
 
   /** A video the signed-in account may see. Others get the same answer as a missing video. */
@@ -91,8 +95,9 @@ export function videoRoutes(store: VideoStore) {
     response.status(202).json(store.retry(editable(response, request.params.id).lesson.id))
   })
   router.post('/videos/:id/ask', express.json({ limit: '128kb' }), async (request, response) => {
-    const { lesson } = visible(response, request.params.id)
-    response.json(await store.answer(lesson.id, parse(askSchema, request.body)))
+    const { account, lesson } = visible(response, request.params.id)
+    const asked = parse(askSchema, request.body)
+    response.json(teacherReply(doubts, account, lesson.id, asked) ?? await store.answer(lesson.id, asked))
   })
   router.get('/videos/:id/media', (request, response, next) => {
     const { lesson } = visible(response, request.params.id)

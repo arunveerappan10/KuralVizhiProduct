@@ -47,10 +47,11 @@ export function claudeTutor(client = new Anthropic()): Tutor {
         role: turn.role === 'student' ? 'user' : 'assistant',
         content: turn.text,
       }))
-      // The class material comes first and is cached, so follow-up questions are fast and cheap.
+      // The class material comes first and is cached, so follow-up questions are fast and cheap. A long class is cut
+      // down to the parts each question is about, so it changes from question to question.
       const lessonMessage: Anthropic.Beta.BetaMessageParam = {
         role: 'user',
-        content: [{ type: 'text', text: material(lesson), cache_control: { type: 'ephemeral' } }],
+        content: [{ type: 'text', text: material(lesson, request), cache_control: { type: 'ephemeral' } }],
       }
       const question: Anthropic.Beta.BetaContentBlockParam[] = []
       if (photo) question.push(image(photo))

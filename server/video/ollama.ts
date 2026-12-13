@@ -49,7 +49,7 @@ export function ollamaTutor(host: string, model: string, fetcher: typeof fetch =
     async answer(lesson, request, photo) {
       const reply = await chat([
         { role: 'system', content: answerSystem },
-        { role: 'user', content: material(lesson) },
+        { role: 'user', content: material(lesson, request) },
         ...request.history.slice(-12).map((turn): Message => ({ role: turn.role === 'student' ? 'user' : 'assistant', content: turn.text })),
         { role: 'user', content: questionText(request, Boolean(photo), lesson.kind), ...(photo ? { images: [photo.jpeg.toString('base64')] } : {}) },
       ], replyFormat, 120_000)

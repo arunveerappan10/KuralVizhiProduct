@@ -1,7 +1,7 @@
 import * as z from 'zod/v4'
 import {
-  clock, transcriptText,
-  type LessonNotes, type TutorReply, type TutorRequest, type VideoFrame, type VideoLesson,
+  clock, meaningWords, sameWord, skippedStep, transcriptText,
+  type LessonNotes, type LessonSection, type TranscriptLine, type TutorReply, type TutorRequest, type VideoFrame, type VideoLesson,
 } from '../../src/core'
 
 // Instructions, formats and result checks shared by every AI provider, so Claude, Gemini and a
@@ -132,16 +132,106 @@ export function transcriptAndTask(lesson: VideoLesson): string {
   return `<transcript>\n${transcript}\n</transcript>\n\n${understandTask}`
 }
 
-/** The class material that every answer is grounded in. Providers can cache it. */
-export function material(lesson: TutorLesson): string {
-  const board = lesson.kind === 'board'
-  const header = board
-    ? `Board lesson: "${lesson.title}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher taught it on a digital whiteboard and spoke ${spoken(lesson)}. The notes list each state of the board, what was written on it and what the teacher said while it was shown. The transcript holds the teacher's recorded explanations.`
-    : `Class video: "${lesson.title}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher speaks ${spoken(lesson)}.`
+/**
+ * A lesson whose whole material is up to this many characters, about 4,000 tokens, is sent whole with every question.
+ * A longer one, such as a 40-minute class, is sent as an outline with only the parts that the question is about.
+ */
+export const wholeLessonChars = 16_000
+/** At most this many parts of a long lesson are sent with one question. */
+const partsPerQuestion = 3
+/** At most this much of the teacher's words, in characters, is sent for one part of a long lesson. */
+const wordsPerPart = 5_000
+
+const lessonHeader = (lesson: TutorLesson) => lesson.kind === 'board'
+  ? `Board lesson: "${lesson.title}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher taught it on a digital whiteboard and spoke ${spoken(lesson)}. The notes list each state of the board, what was written on it and what the teacher said while it was shown. The transcript holds the teacher's recorded explanations.`
+  : `Class video: "${lesson.title}" (${lesson.subject || 'subject not given'}), ${clock(lesson.durationMs)} long. The teacher speaks ${spoken(lesson)}.`
+
+/**
+ * The class material that an answer is grounded in. A short lesson is given whole, so providers can cache it. For a
+ * long one, a question gets an outline of the whole class and only the parts it is about: the part the student is
+ * watching, and the parts whose words best match the question or the student's question before it.
+ */
+export function material(lesson: TutorLesson, request?: Pick<TutorRequest, 'question' | 'atMs' | 'history'>): string {
+  const header = lessonHeader(lesson)
   const notes = lesson.notes ? `\n\n<notes>\n${JSON.stringify(lesson.notes)}\n</notes>` : ''
   const transcript = lesson.transcript.length ? transcriptText(lesson.transcript)
-    : board ? '(The teacher recorded no spoken explanations for this lesson.)' : '(No speech was detected in this video.)'
-  return `${header}${notes}\n\n<transcript>\n${transcript}\n</transcript>`
+    : lesson.kind === 'board' ? '(The teacher recorded no spoken explanations for this lesson.)' : '(No speech was detected in this video.)'
+  const whole = `${header}${notes}\n\n<transcript>\n${transcript}\n</transcript>`
+  return !request || whole.length <= wholeLessonChars ? whole : focusedMaterial(lesson, request)
+}
+
+/** The parts of a lesson: its notes' sections, or stretches of a few minutes when it has no notes. */
+function lessonParts(lesson: TutorLesson): { start: number; end: number; section?: LessonSection }[] {
+  const sections = lesson.notes?.sections ?? []
+  if (sections.length) return sections.map((section) => ({ start: section.start, end: section.end, section }))
+  const stretch = 3 * 60_000
+  return Array.from({ length: Math.max(1, Math.ceil(lesson.durationMs / stretch)) }, (_, index) => ({ start: index * stretch, end: (index + 1) * stretch }))
+}
+
+function focusedMaterial(lesson: TutorLesson, request: Pick<TutorRequest, 'question' | 'atMs' | 'history'>): string {
+  const parts = lessonParts(lesson)
+  const linesIn = (part: { start: number; end: number }, last: boolean) =>
+    lesson.transcript.filter((line) => line.start >= part.start && (line.start < part.end || (last && line.start >= part.end)))
+  const texts = parts.map((part, index) => {
+    const { section } = part
+    const said = linesIn(part, index === parts.length - 1).map((line) => line.text).join(' ')
+    return [section?.title, section?.titleTa, section?.teacherSaid, section?.board, section?.explanation, said].filter(Boolean).join(' ')
+  })
+
+  // The question, and the student's question before it, so that "why?" after a question finds the same part.
+  const previous = [...request.history].reverse().find((turn) => turn.role === 'student')?.text ?? ''
+  const wanted = [...new Set(meaningWords(request.question + ' ' + previous))]
+  const words = texts.map((text) => [...new Set(meaningWords(text))])
+  const has = (said: string[], term: string) => said.some((word) => sameWord(term, word))
+  // A word found in few parts says where the answer is. A word found in every part, such as "example", says nothing.
+  const weights = new Map(wanted.map((term) => {
+    const count = words.filter((said) => has(said, term)).length
+    return [term, count ? Math.log(parts.length / count) : 0]
+  }))
+  const scores = words.map((said) => wanted.reduce((total, term) => total + (has(said, term) ? weights.get(term)! : 0), 0))
+  const watching = request.atMs === undefined ? -1
+    : parts.findIndex((part, index) => request.atMs! >= part.start && (request.atMs! < part.end || index === parts.length - 1))
+  // Parts that match about as well as the best one, so a part matching one passing word is not sent as well.
+  const best = Math.max(0, ...scores)
+  const ranked = parts.map((_, index) => index).filter((index) => scores[index] > 0 && scores[index] >= best / 2 && index !== watching)
+    .sort((a, b) => scores[b] - scores[a])
+  const chosen = [...(watching >= 0 ? [watching] : []), ...ranked].slice(0, partsPerQuestion).sort((a, b) => a - b)
+
+  const outline = parts.map((part, index) => `- [${clock(part.start)}–${clock(part.end)}] ${part.section?.title ?? 'Part ' + (index + 1)}${chosen.includes(index) ? ' (given below)' : ''}`).join('\n')
+  const notes = lesson.notes
+  const overview = [
+    notes?.summary ? `Summary: ${notes.summary}` : '',
+    `Parts of the class:\n${outline}`,
+    notes?.concepts.length ? `Key terms:\n${notes.concepts.map((concept) => `- ${concept.term}${concept.termTa ? ' (' + concept.termTa + ')' : ''}${concept.meaning ? ': ' + concept.meaning : ''}`).join('\n')}` : '',
+    notes?.gaps.length ? `Steps the teacher skipped:\n${notes.gaps.map((gap) => skippedStep(gap)).filter((gap) => gap !== null).map((gap) => `- ${gap.at === null ? '' : '[' + clock(gap.at) + '] '}${gap.text}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n\n')
+
+  const given = chosen.map((index) => {
+    const part = parts[index]
+    const lines = linesIn(part, index === parts.length - 1)
+    // A long part keeps the teacher's words nearest the moment the student is watching, or the best match.
+    const anchor = index === watching ? request.atMs! : (lines.find((line) => wanted.some((term) => has(meaningWords(line.text), term)))?.start ?? part.start)
+    const kept = nearest(lines, anchor, wordsPerPart)
+    const said = kept.length ? transcriptText(kept) : '(The teacher said nothing in this part.)'
+    return `<part from="${clock(part.start)}" to="${clock(part.end)}">${part.section ? '\n' + JSON.stringify(part.section) : ''}\n<transcript>\n${said}\n</transcript>\n</part>`
+  }).join('\n\n')
+
+  const note = chosen.length
+    ? 'This class is long, so you are given an outline of the whole class and only the parts that the question is about. If the question is about another part, say which part covers it, using the outline.'
+    : 'This class is long, and no part matched the question, so you are given an outline of the whole class. Ask the student which part they mean, or answer from the outline and say so.'
+  return `${lessonHeader(lesson)}\n\n${note}\n\n<outline>\n${overview}\n</outline>${given ? '\n\n' + given : ''}`
+}
+
+/** The lines nearest a moment, in time order, up to a length in characters. */
+function nearest(lines: TranscriptLine[], at: number, chars: number): TranscriptLine[] {
+  const kept = new Set<TranscriptLine>()
+  let length = 0
+  for (const line of [...lines].sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at))) {
+    if (length + line.text.length > chars && kept.size) break
+    kept.add(line)
+    length += line.text.length + 16
+  }
+  return lines.filter((line) => kept.has(line))
 }
 
 export function questionText(request: TutorRequest, hasPhoto: boolean, kind: TutorLesson['kind'] = 'video'): string {

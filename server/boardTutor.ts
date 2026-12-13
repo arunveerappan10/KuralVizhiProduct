@@ -3,6 +3,7 @@ import { sessionTime, type Lesson, type LessonSection } from '../src/core'
 import { canView } from '../src/auth/access'
 import { signedIn } from './session'
 import { RequestError, type LessonStore } from './store'
+import { teacherReply, type DoubtStore } from './doubts'
 import { askSchema } from './video/routes'
 import type { Tutor, TutorLesson } from './video/prompts'
 
@@ -51,16 +52,21 @@ export function boardTutorLesson(lesson: Lesson): TutorLesson {
   }
 }
 
-/** POST /api/lessons/:id/ask: the AI tutor's answer about a board lesson the account can see. */
-export function boardTutorRoutes(stores: { lessons: LessonStore; tutor: Tutor | null }) {
+/**
+ * POST /api/lessons/:id/ask: the AI tutor's answer about a board lesson the account can see, or the teacher's answer
+ * when the teacher has already answered an alike question about it.
+ */
+export function boardTutorRoutes(stores: { lessons: LessonStore; tutor: Tutor | null; doubts?: DoubtStore }) {
   const router = express.Router()
   router.post('/lessons/:id/ask', express.json({ limit: '128kb' }), async (request, response) => {
     const account = signedIn(response)
     const lesson = stores.lessons.find(request.params.id)
     if (!lesson || !canView(account, lesson)) throw new RequestError(404, 'Lesson could not be found.')
-    if (!stores.tutor) throw new RequestError(503, 'The AI tutor is off on this server.')
     const result = askSchema.safeParse(request.body)
     if (!result.success) throw new RequestError(400, 'Invalid request. ' + result.error.issues[0].message)
+    const answered = teacherReply(stores.doubts, account, lesson.id, result.data)
+    if (answered) return void response.json(answered)
+    if (!stores.tutor) throw new RequestError(503, 'The AI tutor is off on this server.')
     try {
       response.json(await stores.tutor.answer(boardTutorLesson(lesson), result.data))
     } catch (error) {

@@ -1,4 +1,5 @@
 import { normalize } from './matching.ts'
+import { meaningWords } from './video.ts'
 import type { Language } from './models'
 import type { SubjectId } from './school.ts'
 
@@ -68,6 +69,95 @@ export interface NewDoubt {
  */
 export const doubtGroupKey = (doubt: Pick<Doubt, 'lessonId' | 'question' | 'followUpOf'>) =>
   (doubt.followUpOf ? 'follow-up ' + doubt.followUpOf : doubt.lessonId) + ' ' + normalize(doubt.question)
+
+/** Question words that do not say what a question is about, in English and Tamil, on top of the usual stop words. */
+const askingWords = new Set(('mean means meaning define definition find out know understand understood again ' +
+  'doubt question kindly us our my your there here then just only also really ' +
+  'என்ன எப்படி ஏன் எது எங்கே எப்போது யார் எவ்வளவு எத்தனை என்றால் இது அது இந்த அந்த ஒரு ' +
+  'ஐயா அம்மா டீச்சர் சார் மிஸ் சொல்லுங்கள் சொல்லு சொல்லுங்க விளக்குங்கள் விளக்கு புரியவில்லை').split(' '))
+
+/** The words that say what a question is about, such as ["lcm"] for "What is LCM?". */
+export function questionTerms(question: string): string[] {
+  return [...new Set(meaningWords(question))].filter((word) => !askingWords.has(word))
+}
+
+/**
+ * How alike two questions are, from 0 to 1: the share of their meaningful words found in the other question, where
+ * forms of a word count as the same. "What is LCM?" and "LCM means what?" give 1;
+ * "area of a triangle" and "perimeter of a triangle" give 0.5. Questions with no meaningful words, such as
+ * "what is this?", count as alike only when their words are the same.
+ */
+export function questionLikeness(a: string, b: string): number {
+  const first = questionTerms(a)
+  const second = questionTerms(b)
+  if (!first.length || !second.length) return normalize(a) === normalize(b) ? 1 : 0
+  const found = (words: string[], other: string[]) => words.filter((word) => other.some((term) => sameWord(word, term))).length
+  return (found(first, second) + found(second, first)) / (first.length + second.length)
+}
+
+/**
+ * The same word in another form: subtract and subtracting, or முக்கோணம் and முக்கோணத்தின். They must share a start of at
+ * least five letters that covers most of the shorter word, so photosynthesis and photograph stay different words.
+ */
+export function sameWord(a: string, b: string): boolean {
+  if (a === b) return true
+  const shorter = Math.min(a.length, b.length)
+  if (shorter < 4) return false
+  let shared = 0
+  while (shared < shorter && a[shared] === b[shared]) shared++
+  return shared === shorter || (shared >= 5 && shared >= 0.75 * shorter)
+}
+
+/** Questions this alike are shown to a teacher as one question, answered once. The teacher still reads each wording. */
+export const groupLikeness = 0.6
+/** A teacher's earlier answer is given straight to a student only for a question at least this alike. */
+export const reuseLikeness = 0.75
+
+/**
+ * Students' questions answered together: about the same lesson, and asked in alike words, such as "What is LCM?"
+ * and "LCM means what?". Each group is compared with its first question, so unlike questions do not drift together
+ * one small step at a time. A follow-up stays on its own, in its own conversation. Groups keep the key of their
+ * first question, so a key stays the same as later students join.
+ */
+export function groupDoubts<T extends Pick<Doubt, 'lessonId' | 'question' | 'followUpOf' | 'askedAt'>>(doubts: T[]): { key: string; doubts: T[] }[] {
+  const found: { key: string; scope: string; doubts: T[] }[] = []
+  for (const doubt of [...doubts].sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {
+    const scope = doubt.followUpOf ? 'follow-up ' + doubt.followUpOf : doubt.lessonId
+    const key = doubtGroupKey(doubt)
+    const group = found.find((item) => item.scope === scope
+      && (item.key === key || (!doubt.followUpOf && questionLikeness(item.doubts[0].question, doubt.question) >= groupLikeness)))
+    if (group) group.doubts.push(doubt)
+    else found.push({ key, scope, doubts: [doubt] })
+  }
+  return found.map(({ key, doubts: items }) => ({ key, doubts: items }))
+}
+
+/** Whether two questions are about the same lesson and alike enough to be answered together. */
+export function sameQuestion(a: Pick<Doubt, 'lessonId' | 'question' | 'followUpOf'>, b: Pick<Doubt, 'lessonId' | 'question' | 'followUpOf'>): boolean {
+  if (a.followUpOf || b.followUpOf) return doubtGroupKey(a) === doubtGroupKey(b)
+  return a.lessonId === b.lessonId && questionLikeness(a.question, b.question) >= groupLikeness
+}
+
+/**
+ * The answer a teacher already gave, or KuralVizhi's explanation a teacher confirmed, for a question like this one
+ * about the same lesson, so the student hears it at once and the teacher is not asked again. Only an answer in the
+ * student's language, to a first question rather than a follow-up, and to a question that names what it is about.
+ * The most alike question wins, then the latest answer.
+ */
+export function teacherAnswerFor<T extends Pick<Doubt, 'lessonId' | 'question' | 'followUpOf' | 'status' | 'answer' | 'answeredAt'>>(
+  doubts: T[], lessonId: string, question: string, language: Language,
+): T | undefined {
+  if (!questionTerms(question).length) return undefined
+  let best: { doubt: T; likeness: number } | undefined
+  for (const doubt of doubts) {
+    if (doubt.lessonId !== lessonId || doubt.status !== 'answered' || !doubt.answer?.trim() || doubt.followUpOf) continue
+    if (textLanguage(doubt.answer) !== language) continue
+    const likeness = questionLikeness(question, doubt.question)
+    if (likeness < reuseLikeness) continue
+    if (!best || likeness > best.likeness || (likeness === best.likeness && (doubt.answeredAt ?? '') > (best.doubt.answeredAt ?? ''))) best = { doubt, likeness }
+  }
+  return best?.doubt
+}
 
 type Linked = Pick<Doubt, 'id' | 'askedAt' | 'followUpOf'>
 

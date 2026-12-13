@@ -50,6 +50,9 @@
 .qq-lesson { color: var(--qq-ink); font-weight: 650; }
 .qq-card h2 { margin: 0; font-size: 1.12rem; line-height: 1.4; font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .qq-who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--qq-muted); font-size: .84rem; }
+.qq-wordings { display: grid; gap: .2rem; margin: -.2rem 0 0; }
+.qq-wordings ul { display: grid; gap: .15rem; margin: 0; padding-left: 1.1rem; font-size: .88rem; line-height: 1.45; overflow-wrap: anywhere; }
+.qq-wordings li span { color: var(--qq-muted); font-size: .8rem; }
 .qq-tag { margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: #f6efe2; color: #7a4a0d; font-size: .72rem; font-weight: 650; }
 
 .qq-form { display: grid; gap: .45rem; margin-top: .2rem; }

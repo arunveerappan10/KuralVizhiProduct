@@ -1,7 +1,8 @@
 // Students' questions for their teachers: a question the lesson cannot answer goes to the teacher of that subject
 // in the student's class, the teacher answers it, and the student reads and hears the answer. By voice, a student
 // sends a question with "ask my teacher", hears the answers with "my questions" and asks more with "follow up", and a
-// teacher answers the waiting questions hands-free with "Answer by voice".
+// teacher answers the waiting questions hands-free with "Answer by voice". Questions in other words reach the teacher
+// as one, and once the teacher answers, the next student who asks hears that answer at once.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { signIn, signInWithPin } from './session.mjs'
@@ -262,6 +263,44 @@ try {
   const voicedAnswer = page.getByRole('region', { name: 'Your questions to the teacher' }).locator('.mq-item').filter({ hasText: spokenFollowUp })
   await voicedAnswer.getByText(`${voiceAnswer} ${more}`, { exact: true }).waitFor()
   console.log('PASS · the teacher answers by voice: KuralVizhi reads the question, drops an answer on “no”, adds to one on “add more”, and sends it on “send”')
+
+  // Two classmates ask the same thing in other words. The teacher sees one question with both wordings and answers
+  // once, and the next student who asks hears that answer in the lesson at once, without a new question for the teacher.
+  const rule = 'wq' + tag
+  const wordings = [`What is the ${rule} rule?`, `${rule} rule means what?`]
+  const classmates = []
+  for (const [index, phone] of ['9000000211', '9000000213'].entries()) {
+    const classmate = await browser.newContext()
+    await signInWithPin(classmate, phone)
+    const sent = await classmate.request.post(new URL('/api/doubts', base).href, {
+      data: { lessonId: 'demo-linear', question: wordings[index], language: 'en', reason: 'student' }, headers: { origin: base.origin },
+    })
+    assert.equal(sent.status(), 201)
+    classmates.push(classmate)
+  }
+  await teacher.reload()
+  await teacher.getByRole('heading', { name: 'Student questions', exact: true }).waitFor()
+  const together = teacher.locator('.qq-card').filter({ hasText: wordings[0] })
+  await together.getByText('2 students asked:', { exact: false }).waitFor()
+  await together.getByText('Also asked as', { exact: true }).waitFor()
+  await together.getByText(`“${wordings[1]}”`, { exact: false }).waitFor()
+  assert.equal(await teacher.locator('.qq-card').filter({ hasText: wordings[1] }).count(), 1, 'Both wordings are on one card')
+  const ruleAnswer = `The ${rule} rule: do the same to both sides.`
+  await together.getByLabel('Your answer').fill(ruleAnswer)
+  await together.getByRole('button', { name: 'Send to all 2', exact: true }).click()
+  await teacher.getByText('Answer sent. 2 students can now read and hear it.').waitFor()
+  for (const classmate of classmates) await classmate.close()
+
+  await page.goto(url('student/demo-linear'))
+  await page.reload()
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).fill(`Explain the ${rule} rule please`)
+  await page.getByRole('button', { name: 'Submit question', exact: true }).click()
+  const fromTeacher = page.locator('.sw-tutor-answer')
+  await fromTeacher.getByText('Your teacher’s answer', { exact: true }).waitFor()
+  await fromTeacher.getByText(ruleAnswer, { exact: true }).waitFor()
+  const karthikDoubts = await (await studentContext.request.get(new URL('/api/doubts', base).href)).json()
+  assert.ok(!karthikDoubts.some(doubt => doubt.question.includes(rule)), 'The question was not sent to the teacher again')
+  console.log('PASS · classmates’ questions in other words reach the teacher as one, and the next student hears the teacher’s answer at once')
 
   await teacher.setViewportSize({ width: 390, height: 844 })
   await teacher.reload()

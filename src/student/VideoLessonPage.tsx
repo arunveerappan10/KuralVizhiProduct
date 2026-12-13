@@ -4,6 +4,7 @@ import {
   clock, frameAt, parseVoiceCommand, sectionAt, spokenClock, worthSending,
   type Language, type SkippedStep, type TutorReply, type TutorTurn, type VideoLesson,
 } from '../core'
+import { teacherLabels } from './teacherLabels'
 import { normalize } from '../core/matching'
 import { askVideo, frameUrl, tutorStatus, videoUrl } from '../videoApi'
 import { useStudyRecord } from './useStudyRecord'
@@ -439,7 +440,8 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
             {turns.length === 0 && <li className="vl-empty"><Sparkles size={18} />{t('Your conversation appears here. Answers are spoken aloud.', 'உங்கள் உரையாடல் இங்கே தோன்றும். பதில்கள் குரலில் சொல்லப்படும்.')}</li>}
             {turns.map((turn) => (
               <li key={turn.id} className={'vl-turn vl-from-' + turn.role}>
-                {turn.reply && <span className={'vl-source vl-source-' + turn.reply.source}>{sourceLabels[turn.reply.source][language]}</span>}
+                {turn.reply && <span className={'vl-source vl-source-' + turn.reply.source}>
+                  {turn.reply.fromTeacher ? teacherLabels[turn.reply.fromTeacher][language] : sourceLabels[turn.reply.source][language]}</span>}
                 <p>{turn.text}</p>
                 {turn.reply && turn.reply.momentMs !== null && (
                   <button type="button" className="vl-moment" onClick={() => { lastMoment.current = turn.reply!.momentMs; playClip(turn.reply!.momentMs) }}>
@@ -449,7 +451,7 @@ export default function VideoLessonPage({ lesson, language, recordActivity = fal
                 {turn.question && canAskTeacher && (sent[turn.question]
                   ? <SentNotice sent={sent[turn.question]} language={language} onRetry={() => void sendToTeacher(turn.question!, sent[turn.question!].reason, sent[turn.question!].aiAnswer)} />
                   : <button type="button" className="mq-ask" onClick={() => void sendToTeacher(turn.question!, 'student',
-                    turn.reply && !turn.reply.unanswered ? turn.reply.display || turn.reply.speech : undefined)}>
+                    turn.reply && !turn.reply.unanswered && !turn.reply.fromTeacher ? turn.reply.display || turn.reply.speech : undefined)}>
                     <Send size={14} />{t('Still unsure? Ask my teacher', 'புரியவில்லையா? ஆசிரியரிடம் கேள்')}
                   </button>)}
               </li>

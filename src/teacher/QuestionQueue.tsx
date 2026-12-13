@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Clock3, Eye, Headphones, LoaderCircle, MessageCircleQuestion, Mic, RefreshCw, Send, Square, Users, Video, Volume2, X } from 'lucide-react'
-import { clock, doubtGroupKey, earlierInConversation, gradeName, subjectName, textLanguage, type DoubtView, type Language } from '../core'
+import { clock, earlierInConversation, gradeName, groupDoubts, sameQuestion, subjectName, textLanguage, type DoubtView, type Language } from '../core'
+import { normalize } from '../core/matching'
 import type { Teacher } from '../auth/accounts'
 import { answerDoubts, closeDoubts, doubtsChanged, listDoubts } from '../schoolApi'
 import { localMessage, problemText, useWords } from '../i18n'
@@ -11,7 +12,7 @@ import { questionSpeech } from './questionSpeech'
 import { useAnswerByVoice } from './useAnswerByVoice'
 import './questions.css'
 
-/** The same question about the same lesson, from one or more students. Teachers answer it once. */
+/** The same question about the same lesson, in the same or alike words, from one or more students. Teachers answer it once. */
 interface Group {
   key: string
   doubts: DoubtView[]
@@ -34,15 +35,19 @@ function ago(iso: string, tamil: boolean, now = Date.now()): string {
 }
 
 function groups(doubts: DoubtView[]): Group[] {
-  const found = new Map<string, DoubtView[]>()
-  for (const doubt of doubts) {
-    const key = doubtGroupKey(doubt)
-    found.set(key, [...(found.get(key) ?? []), doubt])
-  }
-  return [...found.entries()].map(([key, items]) => {
-    const ordered = [...items].sort((a, b) => a.askedAt.localeCompare(b.askedAt))
-    return { key, doubts: ordered, first: ordered[0], latestAt: ordered[ordered.length - 1].askedAt }
-  }).sort((a, b) => b.latestAt.localeCompare(a.latestAt))
+  return groupDoubts(doubts).map(({ key, doubts: ordered }) => ({ key, doubts: ordered, first: ordered[0], latestAt: ordered[ordered.length - 1].askedAt }))
+    .sort((a, b) => b.latestAt.localeCompare(a.latestAt))
+}
+
+/** The other ways students in a group worded the question, so the teacher reads what each one asked. */
+function otherWordings(group: Group): DoubtView[] {
+  const seen = new Set([normalize(group.first.question)])
+  return group.doubts.filter((doubt) => {
+    const words = normalize(doubt.question)
+    if (seen.has(words)) return false
+    seen.add(words)
+    return true
+  })
 }
 
 /** "Karthik M", "Karthik M and Sneha J", or "Karthik M, Sneha J and 2 others", in either language. */
@@ -142,8 +147,9 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
   const all = doubts ?? []
   const waiting = groups(all.filter((doubt) => doubt.status === 'open'))
   const settled = groups(all.filter((doubt) => doubt.status !== 'open'))
-  // Earlier answers to the same question, so a repeated question can get the same answer in one step.
-  const earlier = new Map(settled.filter((group) => group.first.answer).map((group) => [group.key, group.first]))
+  // Earlier answers to the same or an alike question, so a repeated question can get the same answer in one step.
+  const answeredBefore = settled.filter((group) => group.first.answer)
+  const earlierFor = (group: Group) => answeredBefore.find((item) => sameQuestion(item.first, group.first))?.first
   // A follow-up comes with the questions and replies before it, so the teacher answers in context.
   const conversationBefore = (group: Group) => (group.first.followUpOf ? earlierInConversation(group.first, all) : [])
 
@@ -164,7 +170,7 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
     tamil,
     questions: () => waiting.map((group): SpokenQuestion => {
       const heard = explanations(group.doubts)
-      const previous = earlier.get(group.key)?.answer
+      const previous = earlierFor(group)?.answer
       return {
         key: group.key,
         speech: speechFor(group),
@@ -348,7 +354,8 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
           const { first } = group
           const open = first.status === 'open'
           const changing = !open && editing === group.key
-          const previous = open ? earlier.get(group.key) : undefined
+          const previous = open ? earlierFor(group) : undefined
+          const wordings = otherWordings(group)
           const draft = draftFor(group)
           const seen = group.doubts.filter((doubt) => doubt.seenAt).length
           const fieldId = 'qq-answer-' + first.id
@@ -391,6 +398,14 @@ export default function QuestionQueue({ account, onOpenLesson }: { account: Teac
                 </div>
               )}
               <h2 id={'qq-q-' + first.id} lang={first.language}>“{first.question}”</h2>
+              {wordings.length > 0 && (
+                <div className="qq-wordings">
+                  <span className="qq-label">{t('Also asked as', 'இப்படியும் கேட்டனர்')}</span>
+                  <ul>{wordings.map((doubt) => (
+                    <li key={doubt.id} lang={doubt.language}>“{doubt.question}” <span>· {tamil ? doubt.studentNameTa : doubt.studentName}</span></li>
+                  ))}</ul>
+                </div>
+              )}
               <p className="qq-who">
                 <Users size={14} />
                 {group.doubts.length > 1 ? t(`${group.doubts.length} students asked: `, `${group.doubts.length} மாணவர்கள் கேட்டனர்: `) : t('Asked by ', 'கேட்டவர்: ')}{askedBy(group.doubts, tamil)}

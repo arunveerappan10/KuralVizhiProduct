@@ -3,7 +3,7 @@ import { readFile, rename } from 'node:fs/promises'
 import path from 'node:path'
 import express from 'express'
 import { z } from 'zod'
-import { doubtGroupKey, type Doubt, type DoubtView, type LessonSummary } from '../src/core'
+import { doubtGroupKey, teacherAnswerFor, type Doubt, type DoubtView, type LessonSummary, type TutorReply, type TutorRequest } from '../src/core'
 import { canAnswer, canView } from '../src/auth/access'
 import { currentClassId, isTeacher, type Account } from '../src/auth/accounts'
 import type { PeopleStore } from './people'
@@ -109,6 +109,23 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body)
   if (!result.success) throw new RequestError(400, result.error.issues[0].message)
   return result.data
+}
+
+/**
+ * The teacher's earlier answer to an alike question about this lesson, as a tutor reply, so a student hears it at once,
+ * without asking the AI and without the question reaching the teacher again. A student hears only answers given in
+ * their own class. Null when no teacher has answered an alike question.
+ */
+export function teacherReply(doubts: DoubtStore | undefined, account: Account, lessonId: string, request: TutorRequest): TutorReply | null {
+  if (!doubts) return null
+  const mine = account.role === 'student' ? doubts.list().filter((doubt) => doubt.classId === account.classId) : doubts.list()
+  const found = teacherAnswerFor(mine, lessonId, request.question, request.language)
+  if (!found?.answer) return null
+  const tamil = request.language === 'ta'
+  const lead = found.confirmed
+    ? (tamil ? 'உங்கள் ஆசிரியர் சரிபார்த்த விளக்கம் இது. ' : 'Here is an explanation your teacher checked. ')
+    : (tamil ? 'இந்தக் கேள்விக்கு உங்கள் ஆசிரியர் ஏற்கெனவே பதில் சொல்லியிருக்கிறார். ' : 'Your teacher has already answered this question. ')
+  return { speech: lead + found.answer, display: found.answer, source: 'teacher', momentMs: null, fromTeacher: found.confirmed ? 'confirmed' : 'answered' }
 }
 
 /** The student who asked sees a question, teachers see the questions they can answer, and the principal sees all. */
