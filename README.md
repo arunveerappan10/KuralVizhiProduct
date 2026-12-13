@@ -6,6 +6,12 @@ A teacher uploads a recording of a class. KuralVizhi watches the board, listens 
 
 Voice is the main way to use KuralVizhi. A student does not need to type, read long text or find the right place in a long video. The design is for first-generation learners who study in English but think in Tamil.
 
+## Try it
+
+**Live demonstration: [kuralvizhi-product.vercel.app](https://kuralvizhi-product.vercel.app)**. Open it in Chrome or Edge, allow the microphone, and choose **Student**, **Teacher** or **Principal**, then **Continue as** one of the sample people. No PIN is needed. The four demonstration lessons, asking by voice, the Tamil screens, the teacher's questions page and the dashboards all work there, and AI answers work while the project has its free Gemini key.
+
+The live site cannot take class videos. Processing a video needs ffmpeg and local speech recognition, which a serverless function on Vercel cannot run, and questions and people added there are kept only for a short time. To upload a class video, run the whole application with no key and no setup beyond Docker: [`docker compose up --build`](#run-with-docker-compose), then open `http://localhost:3000`. [Run directly with Node.js](#run-directly-with-nodejs) works too. The same application is built from a clean copy of this repository on every push, and its checks are listed under [Tests and verification](#tests-and-verification).
+
 ## What it does
 
 **For students**
