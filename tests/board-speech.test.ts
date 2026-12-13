@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addWrittenSegment, appendSnapshot, createLesson, placeWriting, readBoardSpeech, spokenMaths } from '../src/core'
+import { addWrittenSegment, appendSnapshot, createLesson, formulaWritings, placeDrawing, placeFormula, placeSentence, placeWriting, readBoardSpeech,
+  readDrawing, sentenceLines, spokenMaths, type BoardObject } from '../src/core'
 import { lessonSchema } from '../server/schema'
 
 const write = (spoken: string) => readBoardSpeech(spoken).writings.map((writing) => writing.label)
@@ -72,4 +73,145 @@ test('writing goes to a free row, and an explanation is linked to what the teach
   assert.equal(binding.snapshotId, lesson.snapshots[1].id, 'The board that shows the writing')
   assert.ok(lessonSchema.safeParse(linked).success, 'The server accepts the linked lesson')
   assert.equal(addWrittenSegment(lesson, { ...segment, id: 'seg2' }, 'missing').bindings[0].status, 'unresolved')
+})
+
+test('"write" writes the whole sentence, after words such as "now" or "let us", on as many lines as it needs', () => {
+  const sentence = 'Now write the sun rises in the east and sets in the west every single day'
+  assert.deepEqual(readBoardSpeech(sentence), {
+    writings: [{ type: 'text', label: 'The sun rises in the east and sets in the west every single day' }], instruction: true,
+  })
+  for (const [spoken, label] of [
+    ["Okay, let's write area of a rectangle equals length times breadth", 'Area of a rectangle = length × breadth'],
+    ['can you write down the angles of a triangle add up to 180 degrees', 'The angles of a triangle add up to 180 degrees'],
+    ['write that a prime number has exactly two factors', 'A prime number has exactly two factors'],
+    ['please write on the board: Water boils at 100 degrees', 'Water boils at 100 degrees'],
+    ['இப்போது சூரியன் கிழக்கில் உதிக்கும் என்று எழுதுங்கள்', 'சூரியன் கிழக்கில் உதிக்கும்'],
+  ]) assert.deepEqual(write(spoken), [label], spoken)
+  assert.deepEqual(write('can you write x squared plus 2x plus 1 equals 0'), ['x² + 2x + 1 = 0'], 'Spoken maths is still written as maths')
+  // Ordinary speech that mentions writing stays speech, and its maths is written as before.
+  assert.deepEqual(readBoardSpeech('students should write their answers in the notebook'), { writings: [], instruction: false })
+  assert.deepEqual(readBoardSpeech('so we write x equals 5'), { writings: [{ type: 'equation', label: 'x = 5' }], instruction: false })
+
+  assert.deepEqual(sentenceLines('The sun rises in the east and sets in the west every single day'),
+    ['The sun rises in the east and sets in the', 'west every single day'])
+  const long = sentenceLines('word '.repeat(60))
+  assert.equal(long.length, 4, 'At most four lines')
+  assert.ok(long.every((line) => line.length <= 44) && long[3].endsWith('…'), 'Lines fit the board, and a longer sentence ends with an ellipsis')
+  const lines = placeSentence([], { type: 'text', label: 'The sun rises in the east and sets in the west every single day' }, (() => { let id = 0; return () => 'l' + id++ })())
+  assert.deepEqual(lines.map((line) => line.label), ['The sun rises in the east and sets in the', 'west every single day'])
+  assert.ok(lines[1].y >= lines[0].y + lines[0].height, 'The second line goes under the first')
+})
+
+test('"draw" draws a shape with the names and lengths said, in English and Tamil', () => {
+  const drawing = (spoken: string) => readBoardSpeech(spoken).drawing
+  assert.deepEqual(drawing('Draw a triangle ABC with sides 3 cm, 4 cm and 5 cm'),
+    { shape: 'triangle', names: ['A', 'B', 'C'], measures: { sides: ['3 cm', '4 cm', '5 cm'] }, right: false, language: 'en' })
+  assert.equal(readBoardSpeech('Draw a triangle ABC with sides 3 cm, 4 cm and 5 cm').instruction, true, 'The request stays out of the explanation')
+  assert.deepEqual(drawing('draw a right angled triangle with base 6 and height 4'),
+    { shape: 'triangle', names: [], measures: { base: ['6'], height: ['4'] }, right: true, language: 'en' })
+  assert.deepEqual(drawing('please draw a circle with radius five centimetres')?.measures, { radius: ['5 cm'] })
+  assert.deepEqual(drawing('Draw a circle with centre O and diameter 10 cm'),
+    { shape: 'circle', names: ['O'], measures: { diameter: ['10 cm'] }, right: false, language: 'en' })
+  assert.deepEqual(drawing('draw a rectangle PQRS with length 8 cm and breadth 5 cm')?.measures, { length: ['8 cm'], breadth: ['5 cm'] })
+  assert.deepEqual(drawing('draw a rectangle 8 by 5')?.measures, { length: ['8'], breadth: ['5'] })
+  assert.deepEqual(drawing('draw a square of side 4 cm')?.measures, { sides: ['4 cm'] })
+  assert.deepEqual(drawing('draw a line segment A B of length 6 cm')?.names, ['A', 'B'])
+  assert.equal(drawing('draw an angle of 120 degrees')?.degrees, 120)
+  assert.equal(drawing('draw a right angle')?.degrees, 90)
+  assert.deepEqual(drawing('sides 3, 4 and 5 cm: draw a triangle'), undefined, '“Draw” starts the request')
+  assert.deepEqual(drawing('draw a triangle with sides 3, 4 and 5 cm')?.measures, { sides: ['3 cm', '4 cm', '5 cm'] }, 'A unit said once belongs to each length')
+  assert.deepEqual(drawing('we draw a 5 cm radius circle')?.measures, { radius: ['5 cm'] })
+  assert.deepEqual(drawing('பக்கங்கள் 3, 4, 5 செ.மீ உள்ள முக்கோணம் வரையுங்கள்'),
+    { shape: 'triangle', names: [], measures: { sides: ['3 cm', '4 cm', '5 cm'] }, right: false, language: 'ta' })
+  assert.deepEqual(drawing('5 செ.மீ ஆரம் உள்ள வட்டம் வரை')?.measures, { radius: ['5 cm'] })
+  assert.equal(drawing('செங்கோண முக்கோணம் வரை')?.right, true)
+  // Speech about shapes, or "draw" without one, is not a request to draw.
+  for (const spoken of ['if we draw a triangle it has three sides', 'draw your attention to this step', 'a triangle has three sides',
+    'ஒன்று முதல் பத்து வரை எண்ணுங்கள்']) assert.equal(readDrawing(spoken), null, spoken)
+})
+
+test('a drawing goes to a free part of the board, with its labels, and is saved like any board object', () => {
+  let id = 0
+  const nextId = () => 'd' + id++
+  const triangle = placeDrawing([], readDrawing('Draw a triangle ABC with sides 3 cm, 4 cm and 5 cm')!, nextId)
+  assert.deepEqual(triangle.map((object) => [object.type, object.label]), [['triangle', 'Triangle ABC'], ['text', 'A'], ['text', 'B'], ['text', 'C'],
+    ['text', '3 cm'], ['text', '4 cm'], ['text', '5 cm']])
+  assert.equal(triangle[0].description, 'Triangle ABC. Sides 3 cm, 4 cm, 5 cm.')
+  assert.equal(triangle[0].width / triangle[0].height, 4 / 3, 'Drawn in proportion: BC is 4 and AB is 3')
+  const circle = placeDrawing(triangle, readDrawing('draw a circle with radius 5 cm')!, nextId)
+  assert.deepEqual(circle.map((object) => object.type), ['ellipse', 'line', 'text', 'ellipse'])
+  const shapeBox = (object: BoardObject) => [object.x, object.y, object.x + object.width, object.y + object.height]
+  const [ax, ay, ax2, ay2] = shapeBox(triangle[0])
+  const [bx, by, bx2, by2] = shapeBox(circle[0])
+  assert.ok(bx2 <= ax || ax2 <= bx || by2 <= ay || ay2 <= by, 'The second shape does not cover the first')
+  assert.equal(placeDrawing([], readDrawing('5 செ.மீ ஆரம் உள்ள வட்டம் வரை')!, nextId).find((object) => object.type === 'text')?.label, 'r = 5 செ.மீ',
+    'Tamil lengths keep Tamil units')
+
+  let lesson = createLesson('Shapes', 'Mathematics')
+  let board: BoardObject[] = []
+  for (const spoken of ['Draw a triangle ABC with sides 3 cm, 4 cm and 5 cm', 'draw a right angled triangle with base 6 and height 4',
+    'Draw a circle with centre O and diameter 10 cm', 'draw a rectangle PQRS with length 8 cm and breadth 5 cm', 'draw a square of side 4 cm',
+    'draw a line segment AB of length 6 cm', 'draw an angle ABC of 120 degrees', 'draw a right angle', 'draw an angle of 30 degrees',
+    'பக்கங்கள் 3, 4, 5 செ.மீ உள்ள முக்கோணம் வரையுங்கள்']) {
+    const placed = placeDrawing(board, readDrawing(spoken)!, nextId)
+    for (const object of placed) {
+      assert.ok(object.x >= 0 && object.y >= 0 && object.width > 0 && object.height > 0 && object.x + object.width <= 760 && object.y + object.height <= 360,
+        `${spoken}: ${object.label} stays on the board`)
+    }
+    board = [...board, ...placed]
+    lesson = appendSnapshot(lesson, board, 1000 + board.length, 'Drew ' + placed[0].label)
+  }
+  assert.ok(lessonSchema.safeParse(lesson).success, 'The server accepts every drawing')
+})
+
+test('"write the area" writes the formula, and the answer when the drawing or the request gives the lengths', () => {
+  const formula = (spoken: string, drawn?: string) => {
+    const heard = readBoardSpeech(spoken)
+    assert.ok(heard.formula, spoken)
+    assert.equal(heard.instruction, true, 'The request stays out of the explanation')
+    return formulaWritings(heard.formula!, drawn ? readDrawing(drawn)! : undefined).map((writing) => writing.label)
+  }
+  assert.deepEqual(formula('write the area of the circle', 'draw a circle with radius 5 cm'), ['Area of circle = πr²', '= π × 5² ≈ 78.54 cm²'])
+  assert.deepEqual(formula('write the area', 'draw a rectangle PQRS with length 8 cm and breadth 5 cm'), ['Area of rectangle = l × b', '= 8 × 5 = 40 cm²'],
+    'Without a shape named, the shape drawn')
+  assert.deepEqual(formula('write the perimeter of the rectangle', 'draw a rectangle with length 8 cm and breadth 5 cm'), ['Perimeter of rectangle = 2(l + b)', '= 2(8 + 5) = 26 cm'])
+  assert.deepEqual(formula('write the circumference of the circle', 'draw a circle with diameter 10 cm'), ['Circumference of circle = 2πr', '= 2 × π × 5 ≈ 31.42 cm'])
+  assert.deepEqual(formula('write the area of the triangle', 'Draw a triangle ABC with sides 3 cm, 4 cm and 5 cm'), ['Area of triangle = ½ × b × h', '= ½ × 4 × 3 = 6 cm²'],
+    'A right-angled triangle')
+  assert.deepEqual(formula('write the area of the triangle', 'draw a triangle with sides 5, 6 and 7 cm'),
+    ['Area of triangle = √(s(s − a)(s − b)(s − c))', 's = (5 + 6 + 7) ÷ 2 = 9', '= √(9 × 4 × 3 × 2) ≈ 14.7 cm²'], 'Any other triangle, by Heron’s formula')
+  assert.deepEqual(formula('write the area of the triangle', 'draw a right angled triangle with base 6 cm and height 4 cm'), ['Area of triangle = ½ × b × h', '= ½ × 6 × 4 = 12 cm²'])
+  assert.deepEqual(formula('write the perimeter of the triangle', 'draw a triangle with sides 3, 4 and 5 cm'), ['Perimeter of triangle = a + b + c', '= 3 + 4 + 5 = 12 cm'])
+  assert.deepEqual(formula('right the area of the square', 'draw a square of side 4 cm'), ['Area of square = a²', '= 4² = 16 cm²'], '“Write” heard as “right”')
+  assert.deepEqual(formula('write the area of a circle with radius 7 cm'), ['Area of circle = πr²', '= π × 7² ≈ 153.94 cm²'], 'Lengths said with the request')
+  assert.deepEqual(formula('write the formula for the area of a rectangle'), ['Area of rectangle = l × b'], 'Without lengths, the formula alone')
+  assert.deepEqual(formula('write the area'), ['The area'], 'Without a shape, the words as they were said')
+  assert.deepEqual(formula('வட்டத்தின் பரப்பளவை எழுது', '5 செ.மீ ஆரம் உள்ள வட்டம் வரை'), ['வட்டத்தின் பரப்பளவு = πr²', '= π × 5² ≈ 78.54 ச.செ.மீ'])
+  assert.deepEqual(formula('இதன் சுற்றளவை எழுதுங்கள்', 'பக்கங்கள் 3, 4, 5 செ.மீ உள்ள முக்கோணம் வரையுங்கள்'),
+    ['முக்கோணத்தின் சுற்றளவு = a + b + c', '= 3 + 4 + 5 = 12 செ.மீ'])
+  // A formula the teacher dictates is written with its symbols.
+  assert.deepEqual(write('write area of rectangle equals length times breadth'), ['Area of rectangle = length × breadth'])
+  assert.deepEqual(write('now write the area of a circle equals pi r squared'), ['The area of a circle = πr²'])
+  // "Right" stands for "write" only before a formula.
+  assert.deepEqual(readBoardSpeech('right so x is 5'), { writings: [{ type: 'equation', label: 'x = 5' }], instruction: false })
+})
+
+test('a formula is written as one block, line under line, clear of what is on the board', () => {
+  let id = 0
+  const nextId = () => 'f' + id++
+  const triangle = placeDrawing([], readDrawing('Draw a triangle ABC with sides 3 cm, 4 cm and 5 cm')!, nextId)
+  const circle = placeDrawing(triangle, readDrawing('draw a circle with radius 5 cm')!, nextId)
+  const board = [...triangle, ...circle]
+  const lines = placeFormula(board, formulaWritings(readBoardSpeech('write the area of the circle').formula!, readDrawing('draw a circle with radius 5 cm')!), nextId)
+  assert.deepEqual(lines.map((line) => line.label), ['Area of circle = πr²', '= π × 5² ≈ 78.54 cm²'])
+  assert.equal(lines[0].x, lines[1].x, 'The working starts under the formula')
+  assert.ok(lines[1].y >= lines[0].y + lines[0].height, 'and goes below it')
+  const overlaps = (a: BoardObject, b: BoardObject) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  assert.ok(lines.every((line) => !board.some((object) => overlaps(line, object))), 'Clear of the drawings and their labels')
+  // A full board: the lines still do not cover each other.
+  const full = Array.from({ length: 6 }, (_, index): BoardObject => ({ id: 'w' + index, type: 'text', label: 'x', x: 0, y: index * 60, width: 760, height: 56 }))
+  const crowded = placeFormula(full, formulaWritings(readBoardSpeech('write the area of the triangle').formula!, readDrawing('draw a triangle with sides 5, 6 and 7 cm')!), nextId)
+  assert.equal(crowded.length, 3)
+  assert.ok(crowded.every((line, index) => index === 0 || line.y >= crowded[index - 1].y + crowded[index - 1].height), 'Line under line')
+  assert.ok(crowded.every((line) => line.x >= 0 && line.y >= 0 && line.x + line.width <= 760 && line.y + line.height <= 360), 'On the board')
 })

@@ -5,8 +5,8 @@ import {
   Pencil, Plus, Radio, Send, Shapes, Sigma, Square, Trash2, Type, Volume2,
 } from "lucide-react";
 import Board from "../components/Board";
-import { addSegment, addWrittenSegment, appendSnapshot, confirmBinding, createLesson, formatTime, gradeName, newId, placeWriting, readBoardSpeech,
-  subjectName, type BoardObject, type Language, type Lesson, type SubjectId } from "../core";
+import { addSegment, addWrittenSegment, appendSnapshot, confirmBinding, createLesson, formatTime, formulaWritings, gradeName, newId, placeDrawing,
+  placeFormula, placeSentence, readBoardSpeech, subjectName, type BoardDrawing, type BoardObject, type Language, type Lesson, type SubjectId } from "../core";
 import { subjectOf } from "../auth/access";
 import { boardStepLabel, lessonTitle, localMessage, problemText, useWords } from "../i18n";
 import { teacherGrades, teacherClassList, type Teacher } from "../auth/accounts";
@@ -72,8 +72,11 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
   const [writeBySpeech, setWriteBySpeech] = useState(() => {
     try { return localStorage.getItem("kuralvizhi.writeBySpeech") === "on"; } catch { return false; }
   });
-  // Objects written by voice during the current explanation, newest last.
-  const writtenBySpeech = useRef<string[]>([]);
+  // What was written or drawn by voice during the current explanation, newest last: each entry is the objects one
+  // instruction added, such as a shape with its labels, so "undo" removes them together.
+  const writtenBySpeech = useRef<string[][]>([]);
+  // Shapes drawn by voice, with the lengths said, newest last, so "write the area" can work out the answer.
+  const drawnBySpeech = useRef<{ id: string; drawing: BoardDrawing }[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [historyId, setHistoryId] = useState<string | null>(null);
@@ -185,8 +188,9 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
   }
 
   /**
-   * Spoken maths is written on the board, and "undo" and "clear the board" work by voice. This happens while
-   * recording from the board's Voice button, or from the panel when the teacher has turned the option on.
+   * Spoken maths is written on the board, "write …" writes a sentence, "draw …" draws a shape with its details, and
+   * "undo" and "clear the board" work by voice. This happens while recording from the board's Voice button, or from
+   * the panel when the teacher has turned the option on.
    */
   function handleBoardSpeech(words: string): boolean {
     if (!(writeBySpeech || voiceSource === "board") || historical || locked) return false;
@@ -200,33 +204,49 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
       return true;
     }
     if (heard.command === "undo") {
-      const id = writtenBySpeech.current.pop();
-      if (id) {
+      const ids = writtenBySpeech.current.pop();
+      if (ids?.length) {
         notebook.update(existing => {
           const objects = existing.snapshots[existing.snapshots.length - 1].objects;
-          const removed = objects.find(object => object.id === id);
-          return removed ? appendSnapshot(existing, objects.filter(object => object.id !== id), now(), "Removed " + removed.label) : existing;
+          const removed = objects.filter(object => ids.includes(object.id));
+          return removed.length ? appendSnapshot(existing, objects.filter(object => !ids.includes(object.id)), now(), "Removed " + removed[0].label) : existing;
         });
         setSelectedId(undefined); setNotice(t("Removed the last writing.", "கடைசியாக எழுதியது நீக்கப்பட்டது."));
       }
       return true;
     }
-    if (!heard.writings.length) return heard.instruction;
+    if (!heard.writings.length && !heard.drawing && !heard.formula) return heard.instruction;
     const labels: string[] = [];
     let lastId = "";
     notebook.update(existing => {
       let next = existing;
-      for (const writing of heard.writings) {
+      // Each instruction's objects are added together; the first is the writing or the shape itself.
+      const add = (placed: BoardObject[], said: string, verb: string) => {
         const objects = next.snapshots[next.snapshots.length - 1].objects;
-        const object = placeWriting(objects, writing, newId());
-        next = appendSnapshot(next, [...objects, object], now(), "Wrote " + object.label);
-        writtenBySpeech.current.push(object.id);
-        labels.push(object.label);
-        lastId = object.id;
+        next = appendSnapshot(next, [...objects, ...placed], now(), verb + " " + said);
+        writtenBySpeech.current.push(placed.map(object => object.id));
+        labels.push(said);
+        lastId = placed[0].id;
+      };
+      for (const writing of heard.writings) add(placeSentence(next.snapshots[next.snapshots.length - 1].objects, writing, newId), writing.label, "Wrote");
+      if (heard.formula) {
+        // The formula is for the shape named, or the last one drawn by voice that is still on the board.
+        const request = heard.formula;
+        const board = next.snapshots[next.snapshots.length - 1].objects;
+        const shown = [...drawnBySpeech.current].reverse().find(item => (!request.shape || item.drawing.shape === request.shape) && board.some(object => object.id === item.id));
+        const placed = placeFormula(board, formulaWritings(request, shown?.drawing), newId);
+        if (placed.length) add(placed, placed[0].label, "Wrote");
+      }
+      if (heard.drawing) {
+        const placed = placeDrawing(next.snapshots[next.snapshots.length - 1].objects, heard.drawing, newId);
+        add(placed, placed[0].label, "Drew");
+        drawnBySpeech.current.push({ id: placed[0].id, drawing: heard.drawing });
       }
       return next;
     });
-    setHistoryId(null); setSelectedId(lastId); setNotice(t("Wrote " + labels.join(", ") + " on the board.", labels.join(", ") + " பலகையில் எழுதப்பட்டது."));
+    setHistoryId(null); setSelectedId(lastId);
+    setNotice(heard.drawing ? t("Drew " + labels.join(", ") + " on the board.", labels.join(", ") + " பலகையில் வரையப்பட்டது.")
+      : t("Wrote " + labels.join(", ") + " on the board.", labels.join(", ") + " பலகையில் எழுதப்பட்டது."));
     return heard.instruction;
   }
   boardSpeech.current = handleBoardSpeech;
@@ -252,7 +272,7 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
     if (!text || captureBusy || historical) return;
     const segment = { id: newId(), ...capture.times(), text, language: lesson.language, ...(capture.audioUrl ? { audioUrl: capture.audioUrl } : {}) };
     // An explanation given while writing by voice is about that writing, unless gestures say otherwise.
-    const written = writtenBySpeech.current[writtenBySpeech.current.length - 1];
+    const written = writtenBySpeech.current[writtenBySpeech.current.length - 1]?.[0];
     notebook.update(existing => written ? addWrittenSegment(existing, segment, written) : addSegment(existing, segment));
     writtenBySpeech.current = [];
     capture.reset();
@@ -339,8 +359,8 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
           <span className="ts-voice-state"><span className="ts-live-dot" aria-hidden="true"/>
             {capture.phase === "requesting" ? t("Starting the microphone…", "மைக்ரோஃபோனைத் தொடங்குகிறது…") : capture.phase === "finishing" ? t("Saving what you said…", "நீங்கள் சொன்னதைச் சேமிக்கிறது…") : t("Recording ", "பதிவாகிறது ") + formatTime(sessionMs)}</span>
           <p className={"ts-voice-words" + (capture.interim ? " is-interim" : "")}>{heard || t("Speak now. Maths you say is written on the board.", "இப்போது பேசுங்கள். நீங்கள் சொல்லும் கணக்கு பலகையில் எழுதப்படும்.")}</p>
-          <span className="ts-voice-tip">{t("Say “write …” to add text, “undo” to remove the last writing, or “clear the board”. Press Stop to save.",
-            "உரை சேர்க்க “… என்று எழுது”, கடைசியாக எழுதியதை நீக்க “அதை அழி”, பலகையை அழிக்க “பலகையை அழி” என்று சொல்லுங்கள். சேமிக்க ‘நிறுத்து’ அழுத்துங்கள்.")}</span>
+          <span className="ts-voice-tip">{t("Say “write …” to write a sentence, “draw …” to draw a shape, “undo” to remove the last one, or “clear the board”. Press Stop to save.",
+            "வாக்கியம் எழுத “… என்று எழுது”, வடிவம் வரைய “… முக்கோணம் வரை”, கடைசியாகச் சேர்த்ததை நீக்க “அதை அழி”, பலகையை அழிக்க “பலகையை அழி” என்று சொல்லுங்கள். சேமிக்க ‘நிறுத்து’ அழுத்துங்கள்.")}</span>
         </div>}
         <div className="ts-selection-bar">
           <span><MousePointer2 size={14}/>{moving ? t("Choose the new position on the board.", "பலகையில் புதிய இடத்தைத் தேர்ந்தெடுங்கள்.") : selected ? selected.label : historical ? t("Viewing saved board", "சேமித்த பலகையைப் பார்க்கிறீர்கள்") : t("Select an object to point at it.", "சுட்டிக்காட்ட ஒரு பொருளைத் தேர்ந்தெடுங்கள்.")}</span>
@@ -384,8 +404,8 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
             setWriteBySpeech(e.target.checked);
             try { localStorage.setItem("kuralvizhi.writeBySpeech", e.target.checked ? "on" : "off"); } catch { /* The choice still applies now. */ }
           }}/>
-          <span><strong>{t("Write maths on the board as I speak", "நான் பேசும்போதே கணக்கைப் பலகையில் எழுது")}</strong>{t("Say “3x plus 7 equals 22” or “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” while capturing here. You can also say “write Pythagoras theorem”, “undo” or “clear the board”. The Voice button on the board always does this.",
-            "இங்கே பதிவுசெய்யும்போது “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” என்று சொல்லுங்கள். “பிதாகரஸ் தேற்றம் என்று எழுது”, “அதை அழி”, “பலகையை அழி” என்றும் சொல்லலாம். பலகையில் உள்ள ‘குரல்’ பொத்தான் எப்போதும் இதைச் செய்யும்.")}</span></label>}
+          <span><strong>{t("Write maths on the board as I speak", "நான் பேசும்போதே கணக்கைப் பலகையில் எழுது")}</strong>{t("Say “3x plus 7 equals 22” or “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” while capturing here. You can also say “write Pythagoras theorem”, “draw a triangle ABC with sides 3, 4 and 5 cm”, “undo” or “clear the board”. The Voice button on the board always does this.",
+            "இங்கே பதிவுசெய்யும்போது “ஒன்று கூட்டல் இரண்டு சமம் மூன்று” என்று சொல்லுங்கள். “பிதாகரஸ் தேற்றம் என்று எழுது”, “5 செ.மீ ஆரம் உள்ள வட்டம் வரை”, “அதை அழி”, “பலகையை அழி” என்றும் சொல்லலாம். பலகையில் உள்ள ‘குரல்’ பொத்தான் எப்போதும் இதைச் செய்யும்.")}</span></label>}
         {capture.notice && <p className="ts-inline-notice" role="status">{localMessage(capture.notice, tamil)}</p>}
         <label className="ts-transcript-label" htmlFor="ts-transcript">{t("Explanation transcript", "விளக்கத்தின் எழுத்து வடிவம்")}<span>{lesson.language === "ta" ? t("TA", "தமிழ்") : t("EN", "ஆங்கிலம்")}</span></label>
         <textarea id="ts-transcript" maxLength={4000} disabled={locked || historical} value={capture.transcript} placeholder={lesson.language === "ta" || tamil ? "உங்கள் விளக்கத்தைப் பேசுங்கள் அல்லது உள்ளிடவும்…" : "Capture your voice, or type your explanation here…"} onChange={e => capture.editTranscript(e.target.value)}/>

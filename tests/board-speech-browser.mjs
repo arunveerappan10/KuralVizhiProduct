@@ -1,7 +1,8 @@
 // Teacher Studio by voice. With "Write maths on the board as I speak", scripted speech writes equations and text,
 // "undo" removes the last writing, and the saved explanation links to what was written. The Voice button on the board
 // does the same, shows the words under the board, saves what was said when the teacher stops, and carries on past
-// the 30-second clip limit.
+// the 30-second clip limit. "Write" writes a whole sentence, "draw" draws a labelled shape, and "write the area" writes
+// its formula and works it out.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { signIn } from './session.mjs'
@@ -127,6 +128,33 @@ try {
   const equation = lesson.snapshots[lesson.snapshots.length - 1].objects.find(object => object.label === '3x + 7 = 22')
   assert.equal(lesson.bindings.find(item => item.segmentId === spoken.id).objectId, equation.id, 'and linked to what was written')
   console.log('PASS · the Voice button on the board writes maths, shows the words under the board and saves the explanation on Stop')
+
+  // "Write" writes the whole sentence over two lines, "draw" draws a labelled triangle, "write the area" works out its area
+  // from the sides said, and "undo" removes a whole drawing.
+  await say('Now write the sun rises in the east and sets in the west every single day', 'draw a triangle ABC with sides 3 cm, 4 cm and 5 cm',
+    'write the area of the triangle', 'draw a circle with radius 5 cm', 'undo', 'this is how we label a triangle')
+  await button('Record voice on the board').click()
+  await boardObject('The sun rises in the east and sets in the').waitFor()
+  await boardObject('west every single day').waitFor()
+  await boardObject('Triangle ABC').waitFor()
+  await boardObject('Area of triangle = ½ × b × h').waitFor()
+  await boardObject('= ½ × 4 × 3 = 6 cm²').waitFor()
+  await strip.getByText('this is how we label a triangle', { exact: false }).waitFor()
+  assert.equal(await boardObject('Circle').count(), 0, '“Undo” removed the circle')
+  assert.equal(await boardObject('r = 5 cm').count(), 0, 'and its label')
+  for (const label of ['A', 'B', 'C', '3 cm', '4 cm', '5 cm']) assert.equal(await boardObject(label).count(), 1, 'The triangle is labelled ' + label)
+  await button('Stop voice recording').click()
+  await footer.getByText('Saved what you said to the lesson. Its board reference is below.').waitFor()
+  lesson = await savedLesson()
+  const labelling = lesson.segments.find(segment => segment.text.includes('label a triangle'))
+  assert.equal(labelling.text, 'this is how we label a triangle', 'Requests to write and draw stay out of the explanation')
+  const board = lesson.snapshots[lesson.snapshots.length - 1].objects
+  const drawn = board.find(object => object.type === 'triangle')
+  assert.equal(drawn.label, 'Triangle ABC')
+  const area = board.find(object => object.label === 'Area of triangle = ½ × b × h')
+  assert.equal(lesson.bindings.find(item => item.segmentId === labelling.id).objectId, area.id, 'The explanation links to the last writing, the area')
+  assert.ok(!board.some(object => object.type === 'ellipse'), 'The circle was not saved')
+  console.log('PASS · by voice, “write” writes the whole sentence, “draw” draws a labelled triangle, “write the area” works out its area, and “undo” removes the whole drawing')
 
   await say('first part of the class')
   await button('Record voice on the board').click()
