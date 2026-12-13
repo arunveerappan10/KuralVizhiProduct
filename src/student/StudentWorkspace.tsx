@@ -190,6 +190,9 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
     }
   }
 
+  /** KuralVizhi's explanation, for the teacher to check when the student asks the teacher. The teacher's own answer is not. */
+  const explanationOf = (answer?: TutorReply) => (answer && !answer.fromTeacher ? answer.display || answer.speech : undefined)
+
   /** Shows the board state at a moment of the lesson, with the explanation the teacher gave then. */
   function showMoment(ms: number) {
     let index = 0
@@ -202,9 +205,10 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
   }
 
   /**
-   * The lesson's saved explanations do not answer this question, so the AI tutor explains it from the lesson's
-   * board and the teacher's words. Without an AI tutor, the student is told the lesson has no answer.
-   * Either way the question goes to the teacher.
+   * The lesson's saved explanations do not answer this question, so the teacher's earlier answer to an alike
+   * question, or else the AI tutor, explains it from the lesson's board and the teacher's words. An answer is not
+   * sent to the teacher for checking: the student asks the teacher with a button only when it does not help. Only when
+   * nothing could answer, because there is no AI tutor or it failed, does the question go to the teacher by itself.
    */
   async function explainWithTutor(text: string, toTeacher: boolean) {
     const atMs = snapshot?.at
@@ -229,12 +233,9 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
     tutorHistory.current = [...tutorHistory.current, { role: 'student' as const, text }, { role: 'tutor' as const, text: answer.speech }].slice(-12)
     setReply((current) => (current?.text === text ? { text, evidence: null, tutor: answer } : current))
     if (answer.momentMs !== null) showMoment(answer.momentMs)
-    // An answer the teacher already gave needs no checking, so the question is not sent again.
-    const tell = toTeacher && !answer.fromTeacher
-    if (tell) void sendToTeacher(text, 'unanswered', answer.display || answer.speech, atMs)
     if (conversation.isActive()) {
       conversation.say([{ text: answer.speech, language },
-        ...(tell ? [phrase('I have also told your teacher, so they can check it.', 'உங்கள் ஆசிரியருக்கும் தெரிவித்துள்ளேன், அவர் சரிபார்ப்பார்.')] : [])])
+        ...(doubts.enabled ? [phrase('If this is still not clear, say ask my teacher.', 'இன்னும் புரியவில்லை என்றால், ‘ஆசிரியரிடம் கேள்’ என்று சொல்லுங்கள்.')] : [])])
     }
   }
 
@@ -400,7 +401,7 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
         if (!doubts.enabled) conversation.say([phrase('Students can send their questions to their teacher from here.', 'மாணவர்கள் இங்கிருந்து தங்கள் கேள்விகளை ஆசிரியருக்கு அனுப்பலாம்.')])
         else if (!reply) conversation.say([phrase('Ask your question first. Then say ask my teacher to send it.', 'முதலில் உங்கள் கேள்வியைக் கேளுங்கள். பிறகு அதை அனுப்ப ‘ஆசிரியரிடம் கேள்’ என்று சொல்லுங்கள்.')])
         else {
-          void sendToTeacher(reply.text, 'student', tutorAnswer ? tutorAnswer.display || tutorAnswer.speech : undefined)
+          void sendToTeacher(reply.text, 'student', explanationOf(tutorAnswer))
           conversation.say([sendingPhrase()])
         }
         return
@@ -627,7 +628,7 @@ function LessonReader({ lesson, language, recordActivity, doubts, onLanguage, on
               {responseText && (voice.canSpeak ? <button type="button" className="sw-read" onClick={voice.voiceState === 'speaking' ? voice.stopVoice : readExplanation}>{voice.voiceState === 'speaking' ? <Square size={15} /> : utterancePlayed ? <RotateCcw size={15} /> : <Volume2 size={16} />}{voice.voiceState === 'speaking' ? (tamil ? 'பேச்சை நிறுத்து' : 'Stop reading') : utterancePlayed ? (tamil ? 'மீண்டும் வாசி' : 'Read again') : (tamil ? 'உரக்க வாசி' : 'Read aloud')}</button> : <p className="sw-type-hint">{tamil ? 'குரல் வாசிப்பு இங்கே கிடைக்கவில்லை.' : 'Read-aloud is unavailable in this browser.'}</p>)}
               {reply && sent?.question === reply.text && <SentNotice sent={sent} language={language} onRetry={() => void sendToTeacher(sent.question, sent.reason, sent.aiAnswer)} />}
               {reply && !thinking && doubts.enabled && sent?.question !== reply.text && (
-                <button type="button" className="mq-ask" onClick={() => void sendToTeacher(reply.text, 'student', tutorAnswer ? tutorAnswer.display || tutorAnswer.speech : undefined)}>
+                <button type="button" className="mq-ask" onClick={() => void sendToTeacher(reply.text, 'student', explanationOf(tutorAnswer))}>
                   <Send size={14} />{tamil ? 'புரியவில்லையா? ஆசிரியரிடம் கேள்' : 'Still unsure? Ask my teacher'}
                 </button>
               )}

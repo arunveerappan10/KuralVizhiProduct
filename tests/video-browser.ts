@@ -248,7 +248,8 @@ try {
   await shot('6-skipped-steps')
   console.log('PASS · the student sees the steps the teacher skipped, the tutor offers one when the class reaches it, and explains it on request or by voice')
 
-  // A board lesson: KuralVizhi explains what the teacher's saved explanations do not, and the teacher confirms it.
+  // A board lesson: KuralVizhi explains what the teacher's saved explanations do not. The explanation is not sent to the
+  // teacher by itself. The student asks the teacher with a button when it does not help, and the teacher confirms it.
   const learner = await browser.newContext()
   const learnerSignedIn = await learner.request.post(base + 'api/session', { data: { accountId: 'student-karthik' } })
   if (!learnerSignedIn.ok()) throw new Error('Could not sign in the student: HTTP ' + learnerSignedIn.status())
@@ -262,6 +263,10 @@ try {
   await explained.getByText('KuralVizhi’s own explanation · not in the lesson', { exact: true }).waitFor()
   await explained.getByText('Check: 3 × 5 + 7 = 22, so x = 5 is right.', { exact: true }).waitFor()
   assert.deepEqual(boardQuestions, [{ title: 'Linear Equations', question: 'How do we check the answer?' }])
+  await explained.getByText('Check: 3 × 5 + 7 = 22, so x = 5 is right.', { exact: true }).waitFor()
+  const sentBefore = await (await learner.request.get(base + 'api/doubts')).json() as { question: string }[]
+  assert.ok(!sentBefore.some((doubt) => doubt.question === 'How do we check the answer?'), 'An answer from KuralVizhi is not sent to the teacher by itself')
+  await studentPage.getByRole('button', { name: 'Still unsure? Ask my teacher', exact: true }).click()
   await studentPage.getByText(/^Kavitha Raman will also see your question and this explanation/).waitFor()
   const studentShot = async (name: string) => { if (process.env.VIDEO_SCREENSHOTS) await studentPage.screenshot({ path: path.join(process.env.VIDEO_SCREENSHOTS, name + '.png'), fullPage: true }) }
   await studentShot('7-board-explanation')
