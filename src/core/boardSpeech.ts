@@ -211,12 +211,14 @@ const clear = /^(?:clear(?: the)? board|erase(?: the)? board|wipe(?: the)? board
 // Words a teacher says before an instruction: "okay, now let's write …", "can you draw …".
 const leadIn = String.raw`(?:(?:ok|okay|so|now|and|then|next|alright|all right|right|well|please|kindly|just|let me|let(?:'|’)?s|let us|can you|could you|will you|would you|i will|i(?:'|’)ll|we will|we(?:'|’)ll|i am going to|i(?:'|’)m going to|we are going to|we(?:'|’)re going to|i want to|we need to)[\s,]+)*`
 const tamilLeadIn = String.raw`(?:(?:இப்போது|இப்பொழுது|சரி|இங்கே|பலகையில்|கரும்பலகையில்)\s+)*`
-const writeFirst = new RegExp('^' + leadIn + String.raw`(?:write on the board|on the board write|write(?: it| this| that)? down|write)(?:\s+on (?:the )?board)?(?:\s+(?:the following|this sentence|the sentence|this line|the line|these words|the words))?\s*[:,-]?\s+(.+)$`, 'iu')
+const writeFirst = new RegExp('^' + leadIn + String.raw`(?:write on the board|on the board write|write(?: it| this| that)? down|(?:note|jot)(?: it| this| that)? down|write)(?:\s+on (?:the )?board)?(?:\s+(?:the following|this sentence|the sentence|this line|the line|these words|the words))?\s*[:,-]?\s+(.+)$`, 'iu')
 const pronounOnly = /^(?:this|that|it|these|those|them)(?: down| here| there)?$/iu
 const writeLast = new RegExp('^' + tamilLeadIn + String.raw`(.+?)\s+(?:என்று\s+)?(?:எழுது|எழுதுங்கள்|எழுதுங்க|எழுதவும்|எழுதுக|எழுதலாம்|எழுதுவோம்)$`, 'u')
 const writeTamilFirst = new RegExp('^' + tamilLeadIn + String.raw`(?:எழுது|எழுதுங்கள்|எழுதுங்க|எழுதவும்|எழுதுக)\s+(.+)$`, 'u')
-// Speech recognisers often hear "write" as "right", as in "right the area of the circle". Only a formula follows it.
-const misheardWrite = new RegExp('^' + leadIn + String.raw`(?:right|rite|wright)\s+(?:down\s+)?((?:(?:the|its)\s+)?(?:formula|area|perimeter|circumference)\b.*)$`, 'iu')
+// Speech recognisers often hear "write" as "right", as in "right the sun rises in the east". "Right" at the start counts as
+// "write", unless it is a filler or describes something: "right, so …", "right now", "right angle", "right side".
+const misheardWrite = new RegExp('^' + leadIn + String.raw`(?:right|rite|wright)(?!\s*[,.!?;:])(?:(?:\s+(?:it|this|that))?\s+down)?(?:\s+on (?:the )?board)?\s+` +
+  String.raw`(?!(?:so|now|then|ok|okay|yes|yeah|no|well|let|lets|let(?:'|’)s|we|i|you|class|everyone|children|students|guys|angle|angled|angles|triangle|triangles|side|sides|hand|answer|answers|here|there|away|back|after|before|at|in|on|and|but|or|is|are|was)\b)(.+)$`, 'iu')
 // "Draw", in English, or the Tamil verb at the end or the start. A drawing also needs the name of a shape.
 const drawFirst = new RegExp('^' + leadIn + String.raw`(?:(?:we|i)\s+)?(?:draw|sketch|construct)\s+(.+)$`, 'iu')
 const drawTamilLast = /(?:வரை|வரைக|வரையவும்|வரையுங்கள்|வரையுங்க|வரைவோம்|வரையலாம்|வரைந்து\s*காட்டு\S*)$/u
@@ -506,10 +508,11 @@ export function formulaWritings(request: FormulaRequest, drawing?: BoardDrawing)
 
 /** A formula dictated in words, such as "area equals length times breadth", written with its symbols. */
 function withSymbols(sentence: string): string {
-  if (!/\b(?:equals?|is equal to|is equals to)\b|=|\bis\s+(?:pi\b|\d)/iu.test(sentence)) return sentence
+  // Only a formula: "equals", or "is pi …". "The answer is 5" stays a sentence.
+  if (!/\b(?:equals?|is equal to|is equals to)\b|=|\bis\s+pi\b/iu.test(sentence)) return sentence
   return sentence
     .replace(/\s+(?:is equal to|is equals to|equals to|equal to|equals)\s+/giu, ' = ')
-    .replace(/\s+is\s+(?=pi\b|\d)/giu, ' = ')
+    .replace(/\s+is\s+(?=pi\b)/giu, ' = ')
     .replace(/\s+(?:multiplied by|times|into)\s+/giu, ' × ')
     .replace(/\s+plus\s+/giu, ' + ')
     .replace(/\s+minus\s+/giu, ' − ')
@@ -547,10 +550,30 @@ export function readBoardSpeech(spoken: string): BoardSpeech {
   return { writings: spokenMaths(spoken).map((label) => ({ type: 'equation', label: label.slice(0, 120) })), instruction: false }
 }
 
-/** Places new writing in the first free row of the 760 × 360 board, below what is already there. */
+/**
+ * The spot for a new block under everything already in its column, so that steps read top to bottom, in the order they
+ * were said: writing goes down the left of the board and drawings down the right. When its column is full, a block goes
+ * under what is in the other one. Null when it fits in neither.
+ */
+function flowSpot(objects: BoardObject[], width: number, height: number, side: 'left' | 'right'): { x: number; y: number } | null {
+  const gap = 10
+  const columns = side === 'left' ? [40, 400] : [756 - width, 40]
+  for (const x of columns) {
+    if (x < 4 || x + width > 756) continue
+    // Under the lowest thing that this block would sit beside.
+    const y = objects.filter((object) => object.x < x + width && x < object.x + object.width)
+      .reduce((lowest, object) => Math.max(lowest, object.y + object.height + gap), side === 'left' ? 24 : 4)
+    if (y + height <= 356) return { x, y }
+  }
+  return null
+}
+
+/** Places new writing under the writing before it, so that steps read top to bottom; on a full board, in a free row. */
 export function placeWriting(objects: BoardObject[], writing: BoardWriting, id: string): BoardObject {
   const height = writing.type === 'equation' ? 56 : 44
   const width = Math.max(110, Math.min(680, Math.round(Array.from(writing.label).length * (writing.type === 'equation' ? 26 : 17) + 40)))
+  const spot = flowSpot(objects, width, height, 'left')
+  if (spot) return { id, type: writing.type, label: writing.label, x: spot.x, y: spot.y, width, height }
   const free = (x: number, y: number) => objects.every((object) =>
     x + width + 8 <= object.x || object.x + object.width + 8 <= x || y + height + 8 <= object.y || object.y + object.height + 8 <= y)
   for (const x of [40, 760 - width - 40]) {
@@ -589,14 +612,7 @@ export function sentenceLines(sentence: string, length = lineLength, count = max
  */
 export function placeFormula(objects: BoardObject[], writings: BoardWriting[], nextId: () => string): BoardObject[] {
   if (!writings.length) return []
-  const gap = 8
   const spacing = 6
-  // How much of what is on the board a block at this spot would cover.
-  const crowding = (left: number, top: number, width: number, height: number) => objects.reduce((sum, object) => {
-    const across = Math.min(left + width + gap, object.x + object.width) - Math.max(left - gap, object.x)
-    const down = Math.min(top + height + gap, object.y + object.height) - Math.max(top - gap, object.y)
-    return sum + (across > 0 && down > 0 ? across * down : 0)
-  }, 0)
   // Each line is wide enough for its words at about four-fifths of its height.
   const layout = (lineHeight: number) => {
     const lines = writings.map((writing) => ({ writing, width: Math.min(680, Math.round(Array.from(writing.label).length * lineHeight * 0.5 + 24)) }))
@@ -605,32 +621,36 @@ export function placeFormula(objects: BoardObject[], writings: BoardWriting[], n
   const finish = (lineHeight: number, left: number, top: number) => layout(lineHeight).lines.map(({ writing, width }, index): BoardObject => ({
     id: nextId(), type: writing.type, label: writing.label, x: left, y: top + index * (lineHeight + spacing), width, height: lineHeight,
   }))
+  // Under the writing before it, smaller if need be, so that the steps read top to bottom.
   for (const lineHeight of [38, 32, 26, 22]) {
     const block = layout(lineHeight)
-    for (let top = 16; top + block.height <= 352; top += 8) {
-      for (let left = 24; left + block.width <= 744; left += 12) {
-        if (!crowding(left, top, block.width, block.height)) return finish(lineHeight, left, top)
-      }
-    }
+    const spot = flowSpot(objects, block.width, block.height, 'left')
+    if (spot) return finish(lineHeight, spot.x, spot.y)
   }
-  // Nowhere is free: the least crowded spot for small lines. The teacher can say "clear the board" first.
-  const block = layout(22)
-  let best = { crowd: Infinity, left: 24, top: 16 }
-  for (let top = 16; top + block.height <= 352; top += 8) {
-    for (let left = 24; left + block.width <= 744; left += 12) {
-      const crowd = crowding(left, top, block.width, block.height)
-      if (crowd < best.crowd) best = { crowd, left, top }
-    }
-  }
-  return finish(22, best.left, best.top)
+  // No room under the last step: nothing is placed, and the caller starts a new board.
+  return []
 }
 
-/** Writes a sentence on the board, one line under another, so that a long one stays readable. */
+/**
+ * Writes a sentence or an equation under the last step, as one block, so that a long sentence stays together and
+ * readable. Where the full width does not fit, it is written narrower, so that it can go down the right of the board.
+ * Empty when there is no room under the last step, and the caller starts a new board.
+ */
 export function placeSentence(objects: BoardObject[], writing: BoardWriting, nextId: () => string): BoardObject[] {
-  if (writing.type !== 'text') return [placeWriting(objects, writing, nextId())]
-  const placed: BoardObject[] = []
-  for (const line of sentenceLines(writing.label)) placed.push(placeWriting([...objects, ...placed], { type: 'text', label: line }, nextId()))
-  return placed
+  const spacing = 4
+  const layouts = writing.type === 'text'
+    ? [{ lines: sentenceLines(writing.label), lineHeight: 44, charWidth: 17 }, { lines: sentenceLines(writing.label, 22, 6), lineHeight: 34, charWidth: 14 }]
+    : [{ lines: [writing.label], lineHeight: 56, charWidth: 26 }, { lines: [writing.label], lineHeight: 44, charWidth: 20 }]
+  for (const { lines, lineHeight, charWidth } of layouts) {
+    const widths = lines.map((line) => Math.max(110, Math.min(680, Math.round(Array.from(line).length * charWidth + 40))))
+    const spot = flowSpot(objects, Math.max(...widths), lines.length * lineHeight + (lines.length - 1) * spacing, 'left')
+    if (spot) {
+      return lines.map((line, index): BoardObject => ({
+        id: nextId(), type: writing.type, label: line, x: spot.x, y: spot.y + index * (lineHeight + spacing), width: widths[index], height: lineHeight,
+      }))
+    }
+  }
+  return []
 }
 
 const shapeNames: Record<BoardDrawing['shape'], [string, string]> = {
@@ -769,51 +789,27 @@ function sketch(drawing: BoardDrawing, scale: number): Sketched[] {
 }
 
 /**
- * Draws a shape asked for by voice, with its point names and lengths, where nothing else is on the board: the first
- * free spot from the top right, since writing starts at the top left. On a busy board the drawing is made smaller.
- * The shape comes first, so an explanation can be linked to it.
+ * Draws a shape asked for by voice, with its point names and lengths, under the drawing before it, down the right of
+ * the board, since writing goes down the left; smaller if need be. The shape comes first, so an explanation can be
+ * linked to it. Empty when there is no room, and the caller starts a new board.
  */
 export function placeDrawing(objects: BoardObject[], drawing: BoardDrawing, nextId: () => string): BoardObject[] {
-  const gap = 10
   const boxOf = (items: Sketched[]) => {
     const left = Math.min(...items.map((item) => item.x))
     const top = Math.min(...items.map((item) => item.y))
     return { left, top, width: Math.max(...items.map((item) => item.x + item.width)) - left, height: Math.max(...items.map((item) => item.y + item.height)) - top }
   }
-  // How much of what is on the board a drawing at this spot would cover.
-  const crowding = (left: number, top: number, width: number, height: number) => objects.reduce((sum, object) => {
-    const across = Math.min(left + width + gap, object.x + object.width) - Math.max(left - gap, object.x)
-    const down = Math.min(top + height + gap, object.y + object.height) - Math.max(top - gap, object.y)
-    return sum + (across > 0 && down > 0 ? across * down : 0)
-  }, 0)
-  const finish = (items: Sketched[], dx: number, dy: number) => items.map((item): BoardObject => {
-    const width = Math.max(1, Math.round(item.width))
-    const height = Math.max(1, Math.round(item.height))
-    return { id: nextId(), ...item, width, height,
-      x: Math.max(0, Math.min(760 - width, Math.round(item.x + dx))), y: Math.max(0, Math.min(360 - height, Math.round(item.y + dy))) }
-  })
-  // Drawings keep to the right half where they fit at about their size, so that the left stays free for writing.
-  // Otherwise they go anywhere, and smaller only when they must.
-  const tries: [boolean, number][] = [[true, 1], [true, 0.8], [false, 1], [false, 0.8], [false, 0.65], [false, 0.5]]
-  for (const [rightHalf, scale] of tries) {
+  for (const scale of [1, 0.8, 0.65, 0.5]) {
     const items = sketch(drawing, scale)
     const box = boxOf(items)
-    const leftmost = rightHalf ? Math.min(330, 756 - box.width) : 4
-    for (let top = 4; top + box.height <= 356; top += 8) {
-      for (let left = 756 - box.width; left >= leftmost; left -= 10) {
-        if (!crowding(left, top, box.width, box.height)) return finish(items, left - box.left, top - box.top)
-      }
-    }
+    const spot = flowSpot(objects, box.width, box.height, 'right')
+    if (!spot) continue
+    return items.map((item): BoardObject => {
+      const width = Math.max(1, Math.round(item.width))
+      const height = Math.max(1, Math.round(item.height))
+      return { id: nextId(), ...item, width, height,
+        x: Math.max(0, Math.min(760 - width, Math.round(item.x + spot.x - box.left))), y: Math.max(0, Math.min(360 - height, Math.round(item.y + spot.y - box.top))) }
+    })
   }
-  // Nowhere is free: the least crowded spot for a smaller drawing. The teacher can say "clear the board" first.
-  const items = sketch(drawing, 0.65)
-  const box = boxOf(items)
-  let best = { crowd: Infinity, left: 4, top: 4 }
-  for (let top = 4; top + box.height <= 356; top += 8) {
-    for (let left = 756 - box.width; left >= 4; left -= 10) {
-      const crowd = crowding(left, top, box.width, box.height)
-      if (crowd < best.crowd) best = { crowd, left, top }
-    }
-  }
-  return finish(items, best.left - box.left, best.top - box.top)
+  return []
 }

@@ -149,17 +149,23 @@ test('a drawing goes to a free part of the board, with its labels, and is saved 
 
   let lesson = createLesson('Shapes', 'Mathematics')
   let board: BoardObject[] = []
+  let clock = 1000
   for (const spoken of ['Draw a triangle ABC with sides 3 cm, 4 cm and 5 cm', 'draw a right angled triangle with base 6 and height 4',
     'Draw a circle with centre O and diameter 10 cm', 'draw a rectangle PQRS with length 8 cm and breadth 5 cm', 'draw a square of side 4 cm',
     'draw a line segment AB of length 6 cm', 'draw an angle ABC of 120 degrees', 'draw a right angle', 'draw an angle of 30 degrees',
     'பக்கங்கள் 3, 4, 5 செ.மீ உள்ள முக்கோணம் வரையுங்கள்']) {
-    const placed = placeDrawing(board, readDrawing(spoken)!, nextId)
+    let placed = placeDrawing(board, readDrawing(spoken)!, nextId)
+    // No room under the last drawing: a new board, as the studio starts.
+    if (!placed.length) {
+      board = []
+      placed = placeDrawing(board, readDrawing(spoken)!, nextId)
+    }
     for (const object of placed) {
       assert.ok(object.x >= 0 && object.y >= 0 && object.width > 0 && object.height > 0 && object.x + object.width <= 760 && object.y + object.height <= 360,
         `${spoken}: ${object.label} stays on the board`)
     }
     board = [...board, ...placed]
-    lesson = appendSnapshot(lesson, board, 1000 + board.length, 'Drew ' + placed[0].label)
+    lesson = appendSnapshot(lesson, board, clock += 100, 'Drew ' + placed[0].label)
   }
   assert.ok(lessonSchema.safeParse(lesson).success, 'The server accepts every drawing')
 })
@@ -208,10 +214,81 @@ test('a formula is written as one block, line under line, clear of what is on th
   assert.ok(lines[1].y >= lines[0].y + lines[0].height, 'and goes below it')
   const overlaps = (a: BoardObject, b: BoardObject) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
   assert.ok(lines.every((line) => !board.some((object) => overlaps(line, object))), 'Clear of the drawings and their labels')
-  // A full board: the lines still do not cover each other.
+  // A full board has no room under the last step, so nothing is placed and the studio starts a new board, where the lines
+  // go at the top, line under line.
   const full = Array.from({ length: 6 }, (_, index): BoardObject => ({ id: 'w' + index, type: 'text', label: 'x', x: 0, y: index * 60, width: 760, height: 56 }))
-  const crowded = placeFormula(full, formulaWritings(readBoardSpeech('write the area of the triangle').formula!, readDrawing('draw a triangle with sides 5, 6 and 7 cm')!), nextId)
-  assert.equal(crowded.length, 3)
-  assert.ok(crowded.every((line, index) => index === 0 || line.y >= crowded[index - 1].y + crowded[index - 1].height), 'Line under line')
-  assert.ok(crowded.every((line) => line.x >= 0 && line.y >= 0 && line.x + line.width <= 760 && line.y + line.height <= 360), 'On the board')
+  const heron = formulaWritings(readBoardSpeech('write the area of the triangle').formula!, readDrawing('draw a triangle with sides 5, 6 and 7 cm')!)
+  assert.deepEqual(placeFormula(full, heron, nextId), [])
+  const fresh = placeFormula([], heron, nextId)
+  assert.equal(fresh.length, 3)
+  assert.deepEqual([fresh[0].x, fresh[0].y], [40, 24])
+  assert.ok(fresh.every((line, index) => index === 0 || line.y >= fresh[index - 1].y + fresh[index - 1].height), 'Line under line')
+})
+
+test('"write" heard as "right" still writes, unless "right" is a filler or describes something', () => {
+  for (const [spoken, label] of [
+    ['right the sun rises in the east and sets in the west', 'The sun rises in the east and sets in the west'],
+    ['Now right the definition of a prime number has exactly two factors', 'The definition of a prime number has exactly two factors'],
+    ['right x squared plus 1 equals 10', 'x² + 1 = 10'],
+    ['right the answer is 5', 'The answer is 5'],
+    ['note down water boils at 100 degrees', 'Water boils at 100 degrees'],
+  ]) {
+    assert.deepEqual(write(spoken), [label], spoken)
+    assert.equal(readBoardSpeech(spoken).instruction, true, spoken)
+  }
+  assert.equal(readBoardSpeech('okay right the area of the circle').formula?.shape, 'circle')
+  // A filler, or "right" describing something, is speech: only its maths is written, as before.
+  assert.deepEqual(readBoardSpeech('Right, so x is 5'), { writings: [{ type: 'equation', label: 'x = 5' }], instruction: false })
+  for (const spoken of ['right now we subtract 7', 'right angle is 90 degrees', 'right side equals 22', 'right then let us move on', "right let's see", 'right',
+    'that is right', 'all right the next step is 3x equals 15']) {
+    assert.deepEqual(readBoardSpeech(spoken), { writings: [], instruction: false }, spoken)
+  }
+})
+
+test('steps said one after another are written one under another: writing down the left, drawings down the right', () => {
+  let id = 0
+  const nextId = () => 's' + id++
+  let board: BoardObject[] = []
+  const say = (spoken: string) => {
+    const heard = readBoardSpeech(spoken)
+    let placed: BoardObject[] = []
+    for (const writing of heard.writings) placed = placed.concat(placeSentence([...board, ...placed], writing, nextId))
+    if (heard.drawing) placed = placed.concat(placeDrawing(board, heard.drawing, nextId))
+    board = [...board, ...placed]
+    return placed
+  }
+  const first = say('three x plus seven equals twenty two')
+  const second = say('three x equals fifteen')
+  const third = say('x equals five')
+  assert.deepEqual([first, second, third].map(([object]) => [object.label, object.x]), [['3x + 7 = 22', 40], ['3x = 15', 40], ['x = 5', 40]])
+  assert.ok(second[0].y >= first[0].y + first[0].height && third[0].y >= second[0].y + second[0].height, 'Each step goes under the one before')
+  const triangle = say('draw a triangle ABC with sides 3 cm, 4 cm and 5 cm')
+  assert.ok(triangle[0].x >= 380, 'Drawings go down the right')
+  const sentence = say('write the triangle has a right angle at B')
+  assert.ok(sentence[0].y >= third[0].y + third[0].height, 'Writing after a drawing still goes under the last step')
+  // After "undo", the next step goes where the removed one was.
+  board = board.filter((object) => !sentence.some((line) => line.id === object.id))
+  assert.equal(say('write the hypotenuse is the longest side')[0].y, sentence[0].y)
+})
+
+test('when the left of the board is full, steps go on down the right, a sentence kept together; with no room, a new board', () => {
+  let id = 0
+  const nextId = () => 'c' + id++
+  let board: BoardObject[] = []
+  const step = (spoken: string) => {
+    const writing = readBoardSpeech(spoken).writings[0]
+    const placed = placeSentence(board, writing, nextId)
+    board = [...board, ...placed]
+    return placed
+  }
+  const left = ['x plus 1 equals 2', 'x equals 2 minus 1', 'x equals 1', 'y plus 2 equals 5', 'y equals 3'].map(step)
+  assert.ok(left.every(([object]) => object.x === 40), 'Five steps down the left')
+  const sixth = step('y equals 5 minus 2')
+  assert.deepEqual([sixth[0].x, sixth[0].y], [400, 24], 'The next step starts at the top of the right half')
+  const sentence = step('write so x is 1 and y is 3 and both answers check out when we put them back')
+  assert.ok(sentence.length > 1 && sentence.every((line) => line.x === 400 && line.x + line.width <= 760), 'A sentence is written narrower, down the right, together')
+  assert.ok(sentence.every((line, index) => index === 0 || line.y >= sentence[index - 1].y + sentence[index - 1].height))
+  const right = Array.from({ length: 6 }, () => step('z equals 0')).filter((placed) => placed.length)
+  assert.ok(right.length >= 1, 'The right half fills up too')
+  assert.deepEqual(placeSentence(board, { type: 'equation', label: 'a = b' }, nextId), [], 'With no room left, nothing is placed: the studio starts a new board')
 })

@@ -218,35 +218,48 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
     if (!heard.writings.length && !heard.drawing && !heard.formula) return heard.instruction;
     const labels: string[] = [];
     let lastId = "";
+    let newBoard = false;
     notebook.update(existing => {
       let next = existing;
+      const board = () => next.snapshots[next.snapshots.length - 1].objects;
+      // Each step goes under the one before. When it does not fit, a new board starts and the step goes at its top; the
+      // full board stays in the lesson's history.
+      const placeOrTurn = (place: (objects: BoardObject[]) => BoardObject[]) => {
+        const placed = place(board());
+        if (placed.length) return placed;
+        next = appendSnapshot(next, [], now(), "Started a new board");
+        newBoard = true;
+        return place([]);
+      };
       // Each instruction's objects are added together; the first is the writing or the shape itself.
       const add = (placed: BoardObject[], said: string, verb: string) => {
-        const objects = next.snapshots[next.snapshots.length - 1].objects;
-        next = appendSnapshot(next, [...objects, ...placed], now(), verb + " " + said);
+        if (!placed.length) return;
+        next = appendSnapshot(next, [...board(), ...placed], now(), verb + " " + said);
         writtenBySpeech.current.push(placed.map(object => object.id));
         labels.push(said);
         lastId = placed[0].id;
       };
-      for (const writing of heard.writings) add(placeSentence(next.snapshots[next.snapshots.length - 1].objects, writing, newId), writing.label, "Wrote");
+      for (const writing of heard.writings) add(placeOrTurn(objects => placeSentence(objects, writing, newId)), writing.label, "Wrote");
       if (heard.formula) {
         // The formula is for the shape named, or the last one drawn by voice that is still on the board.
         const request = heard.formula;
-        const board = next.snapshots[next.snapshots.length - 1].objects;
-        const shown = [...drawnBySpeech.current].reverse().find(item => (!request.shape || item.drawing.shape === request.shape) && board.some(object => object.id === item.id));
-        const placed = placeFormula(board, formulaWritings(request, shown?.drawing), newId);
-        if (placed.length) add(placed, placed[0].label, "Wrote");
+        const shown = [...drawnBySpeech.current].reverse().find(item => (!request.shape || item.drawing.shape === request.shape) && board().some(object => object.id === item.id));
+        const writings = formulaWritings(request, shown?.drawing);
+        const placed = placeOrTurn(objects => placeFormula(objects, writings, newId));
+        add(placed, placed[0]?.label ?? "", "Wrote");
       }
       if (heard.drawing) {
-        const placed = placeDrawing(next.snapshots[next.snapshots.length - 1].objects, heard.drawing, newId);
-        add(placed, placed[0].label, "Drew");
-        drawnBySpeech.current.push({ id: placed[0].id, drawing: heard.drawing });
+        const drawing = heard.drawing;
+        const placed = placeOrTurn(objects => placeDrawing(objects, drawing, newId));
+        add(placed, placed[0]?.label ?? "", "Drew");
+        if (placed.length) drawnBySpeech.current.push({ id: placed[0].id, drawing });
       }
       return next;
     });
     setHistoryId(null); setSelectedId(lastId);
-    setNotice(heard.drawing ? t("Drew " + labels.join(", ") + " on the board.", labels.join(", ") + " பலகையில் வரையப்பட்டது.")
-      : t("Wrote " + labels.join(", ") + " on the board.", labels.join(", ") + " பலகையில் எழுதப்பட்டது."));
+    const turned = newBoard ? t("The board was full, so a new board was started. ", "பலகை நிறைந்ததால் புதிய பலகை தொடங்கப்பட்டது. ") : "";
+    setNotice(turned + (heard.drawing ? t("Drew " + labels.join(", ") + " on the board.", labels.join(", ") + " பலகையில் வரையப்பட்டது.")
+      : t("Wrote " + labels.join(", ") + " on the board.", labels.join(", ") + " பலகையில் எழுதப்பட்டது.")));
     return heard.instruction;
   }
   boardSpeech.current = handleBoardSpeech;
@@ -359,7 +372,7 @@ export default function TeacherStudio({ account, onOpenStudent }: { account: Tea
           <span className="ts-voice-state"><span className="ts-live-dot" aria-hidden="true"/>
             {capture.phase === "requesting" ? t("Starting the microphone…", "மைக்ரோஃபோனைத் தொடங்குகிறது…") : capture.phase === "finishing" ? t("Saving what you said…", "நீங்கள் சொன்னதைச் சேமிக்கிறது…") : t("Recording ", "பதிவாகிறது ") + formatTime(sessionMs)}</span>
           <p className={"ts-voice-words" + (capture.interim ? " is-interim" : "")}>{heard || t("Speak now. Maths you say is written on the board.", "இப்போது பேசுங்கள். நீங்கள் சொல்லும் கணக்கு பலகையில் எழுதப்படும்.")}</p>
-          <span className="ts-voice-tip">{t("Say “write …” to write a sentence, “draw …” to draw a shape, “undo” to remove the last one, or “clear the board”. Press Stop to save.",
+          <span className="ts-voice-tip">{t("Say “write …” or “note down …” to write a sentence, “draw …” to draw a shape, “undo” to remove the last one, or “clear the board”. Press Stop to save.",
             "வாக்கியம் எழுத “… என்று எழுது”, வடிவம் வரைய “… முக்கோணம் வரை”, கடைசியாகச் சேர்த்ததை நீக்க “அதை அழி”, பலகையை அழிக்க “பலகையை அழி” என்று சொல்லுங்கள். சேமிக்க ‘நிறுத்து’ அழுத்துங்கள்.")}</span>
         </div>}
         <div className="ts-selection-bar">

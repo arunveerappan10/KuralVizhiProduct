@@ -131,7 +131,8 @@ try {
 
   // "Write" writes the whole sentence over two lines, "draw" draws a labelled triangle, "write the area" works out its area
   // from the sides said, and "undo" removes a whole drawing.
-  await say('Now write the sun rises in the east and sets in the west every single day', 'draw a triangle ABC with sides 3 cm, 4 cm and 5 cm',
+  // Recognisers often hear "write" as "right", so the sentence is said that way.
+  await say('Now right the sun rises in the east and sets in the west every single day', 'draw a triangle ABC with sides 3 cm, 4 cm and 5 cm',
     'write the area of the triangle', 'draw a circle with radius 5 cm', 'undo', 'this is how we label a triangle')
   await button('Record voice on the board').click()
   await boardObject('The sun rises in the east and sets in the').waitFor()
